@@ -339,7 +339,7 @@ export class VList {
     this.top = -1;
     this.ensure(true);
   }
-  get rowsVisible() { return Math.min(Math.ceil(1080 / this.rowH) + 1, Math.ceil(this.host.offsetHeight / this.rowH) + 1); }
+  get rowsVisible() { return Math.min(Math.ceil((window.__stageH || 1080) / this.rowH) + 1, Math.ceil(this.host.offsetHeight / this.rowH) + 1); }
   // Trackpad / mouse wheel (Mac): move the list by pixels without moving focus.
   scrollPx(d) {
     const max = Math.max(0, this.items.length * this.rowH - this.host.offsetHeight);
@@ -356,7 +356,7 @@ export class VList {
   ensure(force) {
     if (this.wheel && !force) return;
     if (this.wheel) { this.wheel = false; this.track.style.transition = ''; }
-    const vis = Math.max(1, Math.min(Math.floor(1080 / this.rowH), Math.floor(this.host.offsetHeight / this.rowH))); // fully visible rows
+    const vis = Math.max(1, Math.min(Math.floor((window.__stageH || 1080) / this.rowH), Math.floor(this.host.offsetHeight / this.rowH))); // fully visible rows
     let top = this.top < 0 ? 0 : this.top;
     if (this.index < top + 1) top = this.index - 1;
     if (this.index > top + vis - 2) top = this.index - vis + 2;
@@ -421,7 +421,7 @@ export class VGrid {
     this.cells = null;   // new list: build afresh
     this.topRow = -1; this.ensure(true);
   }
-  get rowsVisible() { return Math.min(Math.ceil(1080 / this.cellH) + 1, Math.ceil(this.host.offsetHeight / this.cellH)); }
+  get rowsVisible() { return Math.min(Math.ceil((window.__stageH || 1080) / this.cellH) + 1, Math.ceil(this.host.offsetHeight / this.cellH)); }
   scrollPx(d) {
     const rows = Math.ceil(this.items.length / this.cols);
     const max = Math.max(0, rows * this.cellH - this.host.offsetHeight);
@@ -439,7 +439,7 @@ export class VGrid {
     if (this.wheel && !force) return;
     if (this.wheel) { this.wheel = false; this.track.style.transition = ''; }
     const row = Math.floor(this.index / this.cols);
-    const vis = Math.max(1, Math.min(Math.floor(1080 / this.cellH), Math.floor(this.host.offsetHeight / this.cellH)));
+    const vis = Math.max(1, Math.min(Math.floor((window.__stageH || 1080) / this.cellH), Math.floor(this.host.offsetHeight / this.cellH)));
     let top = this.topRow < 0 ? 0 : this.topRow;
     if (row < top) top = row;
     if (row > top + vis - 1) top = row - vis + 1;

@@ -886,3 +886,30 @@ body.lite .row-track, body.lite .home-track, body.lite .sr-track, body.lite .st-
 .osd-jump { margin-left: 14px; padding: 2px 14px; border-radius: 16px; background: var(--grad); color: #fff; font-weight: 700; font-size: 26px; }
 .osd-jump[hidden] { display: none; }
 body:has(.sheet-wrap) #subs.previewing { opacity: 1; }
+
+/* ---------- touch screens (tablets, phones): only when html.touch is set ---------- */
+html.touch, html.touch body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+html.touch .player-ui { pointer-events: auto; }
+html.touch .osd-top { align-items: center; }
+html.touch .osd-top .osd-title, html.touch .osd-top .osd-ch { flex: 1; min-width: 0; }
+.tb { display: inline-flex; align-items: center; justify-content: center; gap: 12px; height: 76px; padding: 0 28px; border: 0; border-radius: 38px; background: rgba(255, 255, 255, .13); color: var(--text); font: inherit; font-size: 24px; font-weight: 600; flex: none; }
+.tb .ic, .tb svg { font-size: 32px; }
+.tb:active { background: var(--brass); color: var(--on-brass); }
+.tb-back { width: 76px; padding: 0; margin-right: 28px; }
+.tb-opt { margin: 0 16px 0 24px; }
+.tb-more { width: 76px; padding: 0; margin-right: 36px; }
+.skip { padding: 0 20px; gap: 6px; }
+.skip small { font-size: 20px; font-weight: 700; }
+.skip.fw svg { transform: scaleX(-1); }
+html.touch .scrub { gap: 18px; padding: 14px 0; }
+html.touch .scrubbar { height: 14px; }
+.tbar { display: flex; align-items: center; gap: 18px; padding-top: 30px; }
+.tb-hint { color: var(--muted); font-size: 21px; margin-left: 14px; }
+.tskip { position: absolute; top: 50%; width: 240px; height: 240px; margin-top: -120px; border-radius: 50%; background: rgba(0, 0, 0, .45); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 22px; font-weight: 600; pointer-events: none; animation: tskip .65s ease-out forwards; }
+.tskip svg { font-size: 64px; }
+.tskip.l { left: 200px; }
+.tskip.r { right: 200px; }
+.tskip.r svg { transform: scaleX(-1); }
+@keyframes tskip { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+html.touch .scrub { position: relative; }
+html.touch .osd-jump { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 14px; }

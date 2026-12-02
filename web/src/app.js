@@ -1,7 +1,7 @@
 // App shell: navigation rail, screen router, voice overlay, boot sequence.
 import { $, esc, el, hhmm, now } from './util.js';
 import * as N from './native.js';
-import { initInput, pushLayer, popLayer, focus, focusFirst, clearLayers, topLayer } from './nav.js';
+import { initInput, pushLayer, popLayer, focus, focusFirst, clearLayers, topLayer, touchDevice } from './nav.js';
 import { C, loadFromCache, refresh, refreshQuick, refreshEpg, dueParts, autoParts, needsPin, testXtream } from './data.js';
 import { S, set, setting, sessionUnlocked, unlockSession, flush, upsertPlaylist } from './store.js';
 import { icon, toast, pinPad, patchNowSlots } from './ui.js';
@@ -438,11 +438,17 @@ function fit() {
   const v = viewSize();
   if (!v.w || !v.h) return;
   const adj = { s: 0.92, m: 1, l: 1.06 }[setting('uiSize')] || 1;   // overscan / preference
-  const s = Math.min(v.w / 1920, v.h / 1080) * adj;
+  // Tablets are taller than a TV (16:10, 4:3): the stage grows downwards to fill the screen
+  // instead of leaving black bands. TVs keep the 1920x1080 stage.
+  const tall = touchDevice() && !N.device().fireTv && v.h / v.w > 1080 / 1920 + 0.01;
+  const H = tall ? Math.round(1920 * v.h / v.w) : 1080;
+  const s = Math.min(v.w / 1920, v.h / H) * adj;
   const st = $('#stage');
+  window.__stageH = H;
+  st.style.height = H + 'px';
   st.style.transform = `scale(${s})`;
   st.style.left = (v.w - 1920 * s) / 2 + 'px';
-  st.style.top = (v.h - 1080 * s) / 2 + 'px';
+  st.style.top = (v.h - H * s) / 2 + 'px';
 }
 addEventListener('resize', fit);
 N.on('resize', () => setTimeout(fit, 50));

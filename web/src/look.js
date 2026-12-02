@@ -69,5 +69,5 @@ export function bgHole(rect) {
   if (!bg) return;
   if (!rect) { bg.style.clipPath = ''; return; }
   const { x, y, w, h } = rect;
-  bg.style.clipPath = `polygon(evenodd, 0 0, 1920px 0, 1920px 1080px, 0 1080px, 0 0, ${x}px ${y}px, ${x}px ${y + h}px, ${x + w}px ${y + h}px, ${x + w}px ${y}px, ${x}px ${y}px)`;
+  bg.style.clipPath = `polygon(evenodd, 0 0, 1920px 0, 1920px 4000px, 0 4000px, 0 0, ${x}px ${y}px, ${x}px ${y + h}px, ${x + w}px ${y + h}px, ${x + w}px ${y}px, ${x}px ${y}px)`;
 }

@@ -75,8 +75,93 @@ export function initInput() {
     okDown = 0;
   }, true);
   onNative('key', (d) => dispatch(d.name, null));
-  // Pointer/touch support (phones, testing): click = ok on focusable
   if (window.__desktop) initDesktop();
+  initTouch();
+}
+
+// ---------- tablets and phones: swipe to scroll, tap to open, long-press for options ----------
+// A TV has no touchscreen, so none of this runs there. Dragging moves the same lists the Mac
+// trackpad moves (rows sideways, pages and grids up and down) and keeps sliding after a flick.
+export const touchDevice = () => {
+  try { return matchMedia('(any-pointer: coarse)').matches; } catch { return false; }
+};
+function initTouch() {
+  const mark = () => { if (!document.documentElement.classList.contains('touch')) { document.documentElement.classList.add('touch'); window.__touch = true; window.dispatchEvent(new Event('touchmode')); } };
+  if (touchDevice()) mark();
+  const stageScale = () => { const st = document.getElementById('stage'); const b = st && st.getBoundingClientRect(); return b && b.width ? b.width / 1920 : 1; };
+  const scrollFrom = (target, axis, d) => {
+    for (let n = target; n && n !== document.body; n = n.parentElement) {
+      if (axis === 'y' && n._virt && n._virt.scrollPx(d)) return n;
+      if (n.dataset && n.dataset.scroll === axis && scrollTrack(n, axis, d)) return n;
+    }
+    return null;
+  };
+  let T = null, glide = 0, eatClickUntil = 0;
+  const stopGlide = () => { cancelAnimationFrame(glide); glide = 0; };
+  document.addEventListener('touchstart', (e) => {
+    mark();
+    stopGlide();
+    if (e.touches.length !== 1) { T = null; return; }
+    const p = e.touches[0];
+    const inPlayer = e.target.closest && e.target.closest('#player-ui') && !e.target.closest('.zap-panel');
+    if (inPlayer) { T = null; return; }   // the player has its own gestures
+    if (document.querySelector('#overlays .sheet-wrap') && !(e.target.closest && e.target.closest('#overlays'))) { T = null; return; }
+    T = { x: p.clientX, y: p.clientY, lx: p.clientX, ly: p.clientY, t: performance.now(), lt: performance.now(), axis: null, v: 0, host: null, target: e.target, k: stageScale(), held: false };
+    const f = e.target.closest && e.target.closest('.f');
+    T.press = setTimeout(() => {
+      if (!T || T.axis) return;
+      T.held = true;
+      if (f) { focus(f, { noScroll: true }); if (navigator.vibrate) try { navigator.vibrate(15); } catch { /* ignore */ } dispatch('hold', null); }
+    }, 550);
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!T) return;
+    const p = e.touches[0];
+    if (!T.axis) {
+      const dx = p.clientX - T.x, dy = p.clientY - T.y;
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      T.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      clearTimeout(T.press);
+    }
+    e.preventDefault();
+    const now = performance.now();
+    const step = (T.axis === 'x' ? T.lx - p.clientX : T.ly - p.clientY) / T.k;   // finger up/left = content moves on
+    T.lx = p.clientX; T.ly = p.clientY;
+    if (!step) return;
+    const host = T.host ? (scrollFrom(T.host, T.axis, step) && T.host) : scrollFrom(T.target, T.axis, step);
+    if (host && !T.host) T.host = host;
+    const dt = Math.max(1, now - T.lt); T.lt = now;
+    T.v = 0.8 * (step / dt) + 0.2 * T.v;
+  }, { passive: false, capture: true });
+  const end = (e) => {
+    if (!T) return;
+    clearTimeout(T.press);
+    const t = T; T = null;
+    if (t.axis) {
+      eatClickUntil = performance.now() + 400;
+      // keep sliding after a flick, slowing down
+      let v = performance.now() - t.lt > 80 ? 0 : t.v, last = performance.now();
+      if (t.host && Math.abs(v) > 0.15) {
+        const run = (now) => {
+          const dt = Math.min(40, now - last); last = now;
+          v *= Math.pow(0.94, dt / 16);
+          if (Math.abs(v) < 0.05 || !scrollFrom(t.host, t.axis, v * dt)) { glide = 0; return; }
+          glide = requestAnimationFrame(run);
+        };
+        glide = requestAnimationFrame(run);
+      }
+      return;
+    }
+    if (t.held) { eatClickUntil = performance.now() + 400; if (e.cancelable) e.preventDefault(); return; }
+    // a tap: put focus where the finger was, without moving the list, then let the click open it
+    const f = t.target.closest && t.target.closest('.f');
+    window.__pointerFocus = Date.now();
+    if (f && f !== document.activeElement) focus(f, { noScroll: true });
+  };
+  document.addEventListener('touchend', end, { passive: false, capture: true });
+  document.addEventListener('touchcancel', () => { if (T) clearTimeout(T.press); T = null; }, { capture: true });
+  document.addEventListener('click', (e) => { if (performance.now() < eatClickUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('contextmenu', (e) => { if (window.__touch) e.preventDefault(); }, true);
 }
 
 // ---------- Mac / computer: real scrolling and pointer behaviour ----------

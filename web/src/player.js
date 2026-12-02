@@ -4,6 +4,7 @@ import { C, nowNext, liveUrl, catchupUrl, progs } from './data.js';
 import { S, set, setting, pushRecentLive, pushRecentVod, saveProgress, progressOf, isFav, toggleFav } from './store.js';
 import { $, esc, hhmm, duration, minutesLeft, now, el } from './util.js';
 import { pushLayer, popLayer, focus } from './nav.js';
+const touchUI = () => document.documentElement.classList.contains('touch');
 import { icon, logo, progressBar, toast, sheet, form, VList, nowSlot, patchNowSlots } from './ui.js';
 import { autoSubs, searchSubs, loadOnline, hasKey, hasAutoProvider, langName, SUB_LANGS, findSubtitle, subtitleLanguage, titleSubLang, subtitleFailure } from './subs.js';
 import { itemActions, download } from './actions.js';
@@ -26,7 +27,9 @@ export const player = P;
 const root = () => $('#player-ui');
 
 N.on('progress', (d) => {
-  P.pos = d.pos; P.dur = d.dur || P.dur;
+  P.dur = d.dur || P.dur;
+  if (P.scrubbing || seekAcc) return;   // the finger or the remote is choosing a new point: keep showing it
+  P.pos = d.pos;
   // keep the resume point fresh (every 5 s of playback), so a dropped stream or a restart loses almost nothing
   if (P.mode === 'vod' && P.resumeKey && Math.abs(d.pos - (P.savedAt || 0)) >= 5000) {
     P.savedAt = d.pos;
@@ -308,6 +311,7 @@ function enter(mode) {
   hole(null);
   document.body.classList.add('playing');
   P.mode = mode;
+  if (touchUI()) initTouchPlayer();
   if (!P.layer) {
     P.layer = { root: root(), modal: true, onKey };
     pushLayer(P.layer);
@@ -352,11 +356,11 @@ function paint() {
   if (P.mode === 'vod') {
     const it = P.item;
     r.innerHTML = `
-      <div class="osd-top"><div class="osd-title"><h1>${esc(it.title)}</h1>${it.sub ? `<p>${esc(it.sub)}</p>` : ''}</div><div class="osd-clock" id="osd-clock">${hhmm(now())}</div></div>
+      <div class="osd-top">${touchBack()}<div class="osd-title"><h1>${esc(it.title)}</h1>${it.sub ? `<p>${esc(it.sub)}</p>` : ''}</div>${touchTop()}<div class="osd-clock" id="osd-clock">${hhmm(now())}</div></div>
       <div class="osd-bottom vod">
-        <div class="scrub"><span class="pp">${icon(P.paused ? 'play' : 'pause')}</span>
+        <div class="scrub">${touchUI() ? `<button class="tb skip" data-t="rw" aria-label="Back 10 seconds">${icon('rewind')}<small>10</small></button>` : ''}<span class="pp" data-t="pp">${icon(P.paused ? 'play' : 'pause')}</span>${touchUI() ? `<button class="tb skip fw" data-t="ff" aria-label="Forward 10 seconds">${icon('rewind')}<small>10</small></button>` : ''}
           <span class="t" id="osd-pos">${duration(P.pos / 1000)}</span><span class="osd-jump" id="osd-jump" hidden></span>${progressBar(P.dur ? P.pos / P.dur : 0, 'scrubbar')}<span class="t" id="osd-dur">${P.dur ? duration(P.dur / 1000) : '--:--'}</span></div>
-        <p class="osd-hint">Left and right skip 10 seconds, hold to skip a minute. ${icon('list')} Menu for subtitles, audio, speed and download.</p>
+        <p class="osd-hint">${touchUI() ? 'Tap to show or hide the controls. Double-tap the left or right side to skip 10 seconds. Drag along the bar to jump.' : `Left and right skip 10 seconds; hold to skip faster. ${icon('list')} Menu for subtitles, audio, speed and download.`}</p>
       </div>
       <div id="player-status" class="pstatus"></div>`;
     return;
@@ -367,10 +371,10 @@ function paint() {
   const cur = isCU ? { ...P.prog, pct: 0 } : nn && nn.now;
   const nxt = isCU ? null : nn && nn.next;
   r.innerHTML = `
-    <div class="osd-top">
+    <div class="osd-top">${touchBack()}
       <div class="osd-ch"><span class="num">${ch.num}</span>${logo(ch, 'md')}<div><h1>${esc(ch.name)} ${isFav('live', ch.id) ? icon('heartFill', 'favmark') : ''}</h1>
       <p>${isCU ? `<span class="tag cu">Catch-up</span> ${esc(dayLabelTime(P.prog.s))}` : '<span class="tag live">Live</span>'}</p></div></div>
-      <div class="osd-clock" id="osd-clock">${hhmm(now())}</div>
+      ${touchTop()}<div class="osd-clock" id="osd-clock">${hhmm(now())}</div>
     </div>
     <div class="osd-bottom">
       ${cur ? `<div class="osd-now">
@@ -380,10 +384,13 @@ function paint() {
         ${cur.d ? `<p class="osd-desc">${esc(cur.d)}</p>` : ''}
       </div>` : '<div class="osd-now"><h2>No programme information</h2></div>'}
       ${nxt ? `<div class="osd-next"><small>Next at ${hhmm(nxt.s)}</small><span>${esc(nxt.t)}</span></div>` : ''}
-      <div class="osd-keys">
+      ${touchUI() ? `<div class="tbar">
+        <button class="tb" data-t="prev">${icon('chevron', 'up')}<span>Previous</span></button><button class="tb" data-t="next">${icon('chevron', 'down')}<span>Next</span></button>
+        <button class="tb" data-t="list">${icon('list')}<span>Channels</span></button>${isCU ? `<button class="tb" data-t="pp">${icon(P.paused ? 'play' : 'pause')}<span>${P.paused ? 'Play' : 'Pause'}</span></button>` : ''}
+        <span class="tb-hint">Swipe up or down on the picture to change channel</span></div>` : `<div class="osd-keys">
         <span><b>${icon('chevron', 'up')}</b><b>${icon('chevron', 'down')}</b> Change channel</span>
         <span><b>OK</b> Channel list</span><span><b>${icon('list')}</b> Options, subtitles, audio</span><span><b>Hold OK</b> More</span>
-      </div>
+      </div>`}
     </div>
     <div id="numentry" class="numentry"></div>
     <div id="player-status" class="pstatus"></div>`;
@@ -402,6 +409,103 @@ function paintProgress() {
     const p = $('#osd-pos'); if (p) p.textContent = duration(P.pos / 1000);
     const d = $('#osd-dur'); if (d && P.dur) d.textContent = duration(P.dur / 1000);
   }
+}
+
+// ---------- touch (tablets and phones) ----------
+// A tap shows or hides the controls; buttons do what the remote's keys do. Double-tap a side
+// to skip 10 s, drag along the bar to jump, swipe up/down on live TV to change channel,
+// long-press for the same options as holding OK.
+function touchBack() { return touchUI() ? `<button class="tb tb-back" data-t="back" aria-label="Back">${icon('back')}</button>` : ''; }
+function touchTop() { return touchUI() ? `<button class="tb tb-opt" data-t="menu">${icon('subtitles')}<span>Subtitles, audio${P.mode === 'vod' ? ', speed' : ''}</span></button><button class="tb tb-more" data-t="more" aria-label="More">${icon('more')}</button>` : ''; }
+function touchAct(a) {
+  const live = P.mode === 'live';
+  if (a === 'back') { exit(); return; }
+  if (a === 'menu') { options(); return; }
+  if (a === 'more') { more(); return; }
+  if (a === 'list') { openList(); return; }
+  if (a === 'prev' || a === 'next') { const rev = setting('zapKeys') === 'reversed'; zap((a === 'next') !== rev ? 1 : -1); return; }
+  if (live) return;
+  if (a === 'pp') { onKey('ok'); return; }
+  if (a === 'rw') { seek(-10000); return; }
+  if (a === 'ff') { seek(10000); return; }
+}
+let touchReady = false;
+function initTouchPlayer() {
+  if (touchReady) return; touchReady = true;
+  const r = root();
+  const scale = () => { const b = document.getElementById('stage').getBoundingClientRect(); return b.width / 1920 || 1; };
+  let T = null, lastTap = null, tapTimer = null;
+  let barRect = null;   // measured when the finger lands: the bar must not shift under it while the jump label appears
+  const barFrac = (x) => { const bar = r.querySelector('.scrubbar'); if (!bar) return null; const b = barRect || bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (x - b.left) / b.width)); };
+  r.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-t]');
+    if (!b || listUI) return;
+    e.stopPropagation();
+    if (!osdVisible() && b.dataset.t !== 'pp') { showOsd(); return; }   // a hidden control: the first tap only shows them
+    touchAct(b.dataset.t);
+    if (P.mode && !listUI && b.dataset.t !== 'menu' && b.dataset.t !== 'more' && b.dataset.t !== 'back') showOsd(P.paused ? 1e9 : 5000);
+  });
+  r.addEventListener('touchstart', (e) => {
+    if (!P.mode || e.touches.length !== 1) { T = null; return; }
+    if (e.target.closest('.zap-panel')) { T = null; return; }
+    const p = e.touches[0];
+    T = { x: p.clientX, y: p.clientY, t: performance.now(), moved: false, btn: !!e.target.closest('[data-t]'), held: false, scrub: false };
+    if (!T.btn && P.mode !== 'live' && P.dur > 0 && osdVisible() && e.target.closest('.scrub') && !e.target.closest('.pp')) {
+      T.scrub = true; T.from = P.pos; P.scrubbing = true; barRect = null; barRect = r.querySelector('.scrubbar') && r.querySelector('.scrubbar').getBoundingClientRect();
+      const f = barFrac(p.clientX); if (f != null) { P.pos = f * P.dur; paintProgress(); showOsd(1e9); }
+    }
+    if (!T.btn && !T.scrub) T.press = setTimeout(() => { if (T && !T.moved) { T.held = true; more(); } }, 600);
+  }, { passive: true });
+  r.addEventListener('touchcancel', () => { if (T) clearTimeout(T.press); T = null; P.scrubbing = false; });
+  r.addEventListener('touchmove', (e) => {
+    if (!T) return;
+    const p = e.touches[0];
+    if (Math.abs(p.clientX - T.x) > 12 || Math.abs(p.clientY - T.y) > 12) { T.moved = true; clearTimeout(T.press); }
+    if (T.scrub) {
+      e.preventDefault();
+      const f = barFrac(p.clientX); if (f != null) { P.pos = f * P.dur; paintProgress(); }
+      const jump = r.querySelector('#osd-jump'); const d = P.pos - T.from;
+      if (jump) { jump.textContent = `${d < 0 ? '\u2212' : '+'}${duration(Math.abs(d) / 1000)}`; jump.hidden = false; }
+    } else if (T.moved && !T.btn) e.preventDefault();
+  }, { passive: false });
+  r.addEventListener('touchend', (e) => {
+    const t = T; T = null;
+    if (!t) return;
+    clearTimeout(t.press);
+    if (t.btn) return;                      // the click handler does it
+    if (e.cancelable) e.preventDefault();   // no click through to the screen behind
+    if (t.held) return;
+    if (t.scrub) {
+      P.scrubbing = false;
+      const j = r.querySelector('#osd-jump'); if (j) j.hidden = true;
+      if (Math.abs(P.pos - t.from) > 500) N.seekTo(Math.round(P.pos));
+      showOsd(P.paused ? 1e9 : 5000); return;
+    }
+    const p = e.changedTouches[0];
+    const dx = p.clientX - t.x, dy = p.clientY - t.y, k = scale();
+    if (listUI) { if (!t.moved) closeList(); return; }
+    if (t.moved) {
+      // live TV: swipe up for the next channel, down for the previous one
+      if (P.mode !== 'vod' && Math.abs(dy) > 90 * k && Math.abs(dy) > Math.abs(dx) * 1.5) zap(dy < 0 ? 1 : -1);
+      return;
+    }
+    if (P.mode === 'live') { if (osdVisible()) hideOsd(); else showOsd(); return; }
+    // films, episodes, catch-up: a second tap on a side within 0.3 s skips 10 s
+    const W = innerWidth, side = p.clientX < W * 0.35 ? -1 : p.clientX > W * 0.65 ? 1 : 0, now0 = performance.now();
+    if (side && lastTap && now0 - lastTap.t < 320 && lastTap.side === side) {
+      clearTimeout(tapTimer); lastTap = { t: now0, side };
+      seek(side * 10000); flashSkip(side); return;
+    }
+    lastTap = { t: now0, side };
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => { if (osdVisible()) hideOsd(); else showOsd(P.paused ? 1e9 : 5000); }, side ? 280 : 0);
+  }, { passive: false });
+}
+function flashSkip(side) {
+  let f = root().querySelector('.tskip'); if (f) f.remove();
+  f = el(`<div class="tskip ${side < 0 ? 'l' : 'r'}">${icon('rewind')}<span>10 seconds</span></div>`);
+  root().appendChild(f);
+  setTimeout(() => f.remove(), 650);
 }
 
 // ---------- channel list panel (OK while watching) ----------
