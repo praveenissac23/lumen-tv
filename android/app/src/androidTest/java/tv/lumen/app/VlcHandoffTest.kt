@@ -77,7 +77,7 @@ class VlcHandoffTest {
         fun settleVlc(){repeat(6){Thread.sleep(250);dismissVlcTips()};waitFor("VLC did not resume after tutorial",5000){vlcPlaying()}}
         fun screenshot(name:String){ins.uiAutomation.takeScreenshot()?.let{bitmap->File(screenshots,name).outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}}
         // A tiny web server on the emulator serves the app's demo clip, as a provider's film link would.
-        val clip=context.assets.open("demo.mp4").use{it.readBytes()}
+        val clip=ins.context.assets.open("long.mp4").use{it.readBytes()}   // a 2-minute clip from the test package
         val server=java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"))
         val requests=java.util.concurrent.atomic.AtomicInteger()
         Thread{
