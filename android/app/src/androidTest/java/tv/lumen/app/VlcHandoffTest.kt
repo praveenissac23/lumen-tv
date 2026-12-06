@@ -74,7 +74,18 @@ class VlcHandoffTest {
             }
             error("VLC's Play control was not available after closing the tutorial")
         }
-        fun settleVlc(){repeat(6){Thread.sleep(250);dismissVlcTips()};waitFor("VLC did not resume after tutorial",5000){vlcPlaying()}}
+        // VLC's first-run tips pause playback; on a slow emulator one tap on Play isn't always enough,
+        // so keep closing the tips and pressing VLC's own Play button until it plays again.
+        fun tapPlay(){
+            var play:android.view.accessibility.AccessibilityNodeInfo?=null
+            fun findPlay(node:android.view.accessibility.AccessibilityNodeInfo){
+                if(node.isVisibleToUser && node.isClickable && node.contentDescription?.toString()?.equals("Play",true)==true)play=node
+                for(i in 0 until node.childCount)node.getChild(i)?.let{findPlay(it)}
+            }
+            try{ins.uiAutomation.rootInActiveWindow?.let{findPlay(it)}}catch(e:Exception){}
+            play?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        fun settleVlc(){repeat(6){Thread.sleep(250);try{dismissVlcTips()}catch(e:Exception){}};waitFor("VLC did not resume after tutorial",15000){try{dismissVlcTips()}catch(e:Exception){};if(!vlcPlaying()){tapPlay();Thread.sleep(400)};vlcPlaying()}}
         fun screenshot(name:String){ins.uiAutomation.takeScreenshot()?.let{bitmap->File(screenshots,name).outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}}
         // A tiny web server on the emulator serves the app's demo clip, as a provider's film link would.
         val clip=ins.context.assets.open("long.mp4").use{it.readBytes()}   // a 2-minute clip from the test package
