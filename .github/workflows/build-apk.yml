@@ -39,7 +39,7 @@ jobs:
 
       - name: Compile the minified app and playback test package
         working-directory: android
-        run: chmod +x gradlew && ./gradlew --no-daemon -PtorrentAbi=x86_64 -PtestVariant=release assembleRelease assembleReleaseAndroidTest
+        run: chmod +x gradlew && ./gradlew --no-daemon -PtestVariant=release assembleRelease assembleReleaseAndroidTest
 
       - name: Enable Android emulator acceleration
         run: |
@@ -83,7 +83,7 @@ jobs:
         run: |
           mkdir -p ../build/apks
           chmod +x gradlew
-          ./gradlew --no-daemon -PtorrentAbi=universal assembleRelease
+          ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../build/apks/app-release.apk
 
       - name: Verify update signature
@@ -111,17 +111,16 @@ jobs:
           export AAPT
           python3 - <<'PYVERIFY'
           import os, re, subprocess, zipfile
-          for name,abis,limit in [('app-release.apk',['armeabi-v7a','arm64-v8a'],14000000)]:
+          for name,limit in [('app-release.apk',6000000)]:
               path='build/apks/'+name
               text=subprocess.check_output([os.environ['AAPT'],'dump','badging',path],text=True)
               package=re.search(r"package: name='([^']+)' versionCode='(\d+)'",text)
               assert package and package[1]=='tv.lumen.app' and int(package[2])==int(os.environ['BUILD_NUMBER']) and int(package[2])>60
               assert os.path.getsize(path)<limit, 'APK size budget exceeded: '+name
               with zipfile.ZipFile(path) as apk:
-                  libraries=[n for n in apk.namelist() if n.endswith('/libjlibtorrent.so')]
-                  print('Bundled torrent libraries:', libraries)
-                  assert sorted(libraries)==sorted('lib/'+abi+'/libjlibtorrent.so' for abi in abis), 'APK must contain both ARM architectures'
-              print(name,abis,os.path.getsize(path),'bytes')
+                  native=[n for n in apk.namelist() if n.endswith('.so')]
+                  assert not native, 'The light build carries no native libraries: '+str(native)
+              print(name,os.path.getsize(path),'bytes')
           PYVERIFY
 
       - uses: actions/upload-artifact@v4
@@ -145,7 +144,7 @@ jobs:
           gh release create "build-${{ github.run_number }}" build/apks/app-release.apk \
             --title "Lumen TV build ${{ github.run_number }}" \
             --notes "${NOTES:-Manual build}" --draft
-          if [ -f build/vlc-shots/vlc-tests/vlc-direct-video.png ] && [ -f build/vlc-shots/vlc-tests/vlc-torrent-video.png ]; then
-            gh release upload "build-${{ github.run_number }}" build/vlc-shots/vlc-tests/vlc-direct-video.png build/vlc-shots/vlc-tests/vlc-torrent-video.png
+          if [ -f build/vlc-shots/vlc-tests/vlc-direct-video.png ]; then
+            gh release upload "build-${{ github.run_number }}" build/vlc-shots/vlc-tests/vlc-direct-video.png
           fi
           gh release edit "build-${{ github.run_number }}" --draft=false --latest

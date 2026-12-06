@@ -6,3 +6,6 @@
 
 # Legacy artwork-cache entry points are invoked directly by the regression test.
 -keep class tv.lumen.app.Thumbs { public *; }
+
+# The VLC test drives Lumen's own player and reads its state.
+-keep class tv.lumen.app.PlayerHost { public *; }

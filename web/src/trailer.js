@@ -127,6 +127,10 @@ export function playTrailer(trailer, title = '') {
   open = { ov, layer, onMsg, send, hintT: () => clearTimeout(hintT) };
 }
 
+// a film starting (here or in VLC/MX) or the app going into the background closes the trailer
+document.addEventListener('media-start', (e) => { if (e.detail && e.detail.full) closeTrailer(); });
+document.addEventListener('app-hidden', () => closeTrailer());
+
 export function closeTrailer() {
   if (!open) return;
   const o = open; open = null;
@@ -134,5 +138,6 @@ export function closeTrailer() {
   o.hintT();
   window.removeEventListener('message', o.onMsg);
   popLayer(o.layer);
+  const f = o.ov.querySelector('iframe'); if (f) f.src = 'about:blank';
   o.ov.remove();
 }

@@ -320,6 +320,10 @@ function enter(mode) {
   N.setResize(setting('resize'));
 }
 
+// Handing a video to VLC / MX while Lumen's own player is open: close Lumen's player first
+// (keeping the position), so the two never play at once.
+document.addEventListener('media-start', (e) => { if (e.detail && e.detail.external) { if (P.mode) exit(); else if (P.previewCh) stopPreview(); } });
+
 export function exit() {
   clearTimeout(P.nextTimer); clearTimeout(P.retryTimer); clearTimeout(P.stallTimer);
   if (S.nowPlaying) set('nowPlaying', null);

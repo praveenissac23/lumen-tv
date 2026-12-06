@@ -2,7 +2,7 @@
 // never temporary unlocked download URLs.
 import * as N from './native.js';
 import { S, set } from './store.js';
-import { api, accounts, flattenFiles, videoFiles } from './torrents.js';
+import { api, accounts, flattenFiles, videoFiles } from './debrid-api.js';
 
 const CACHE = 'debrid-library';
 let snapshot = { magnets: [], files: [], updatedAt: 0 };

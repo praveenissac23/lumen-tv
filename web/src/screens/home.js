@@ -56,13 +56,13 @@ export class HomeScreen {
       if (!sec.on) continue;
       const n = sec.n;
       if (sec.id === 'cont') {
-        const cont = cap(continueList(), n || 20);
+        const cont = cap(continueList().filter((x) => !x.torrentItem), n || 20);
         if (cont.length) rows.push({ key: 'cont', title: 'Continue watching', kind: 'cont', items: cont });
       } else if (sec.id === 'recentLive') {
         const rch = cap(S.recentLive.map((id) => C.byId.live.get(id)).filter((c) => c && !needsPin('live', c.cat)), n);
         if (rch.length) rows.push({ key: 'recent', title: 'Recently watched channels', kind: 'live', items: rch, more: { screen: 'live', cat: '__recent' } });
       } else if (sec.id === 'recentVod') {
-        const rv = cap(S.recentVod || [], n);
+        const rv = cap((S.recentVod || []).filter((x) => !x.torrentItem), n);
         if (rv.length) rows.push({ key: 'rv', title: 'Recently watched films and series', kind: 'rv', items: rv });
       } else if (sec.id === 'favs') {
         const favs = cap(itemsIn('live', '__fav'), n);
@@ -151,7 +151,7 @@ export class HomeScreen {
             <button class="f search-field" id="home-search">${icon('search')}<span>Search channels, films, series and what’s on</span></button>
             <button class="f mic-btn" id="home-mic" aria-label="Voice search">${icon('mic')}</button>
           </div>
-          ${update.available ? `<button class="f update-pill" id="home-update">${icon('download')}Update available</button>` : ''}
+          ${update.available ? `<button class="f update-pill" id="home-update">${icon('download')}<span>${update.ready ? 'Update ready' : 'Update available'}</span></button>` : ''}
           <div class="topbar-right"><span class="greet">${greet}</span><span class="clock" data-clock>${hhmm(now())}</span></div>
         </header>`;
     this.view.innerHTML = `
@@ -186,7 +186,18 @@ export class HomeScreen {
     v.querySelector('#home-search').onclick = () => this.app.go('search', { keyboard: true });
     v.querySelector('#home-mic').onclick = () => this.app.openVoice();
     const up = v.querySelector('#home-update'); if (up) up.onclick = () => installUpdate();
-    this.onUpd = () => { if (!this.view.querySelector('#home-update') && this.app.current() && this.app.current().ctl === this) this.app.reload(); };
+    // a new build: the button is added where it belongs, without redrawing Home (focus stays put)
+    this.onUpd = () => {
+      const b = this.view.querySelector('#home-update');
+      if (b) { b.lastChild.textContent = update.ready ? 'Update ready' : 'Update available'; return; }
+      const host = this.view.querySelector('.topbar');
+      if (!host) return;
+      const nb = document.createElement('button');
+      nb.className = 'f update-pill'; nb.id = 'home-update';
+      nb.innerHTML = `${icon('download')}<span>${update.ready ? 'Update ready' : 'Update available'}</span>`;
+      nb.onclick = () => installUpdate();
+      host.insertBefore(nb, host.querySelector('.topbar-right'));
+    };
     document.addEventListener('update-available', this.onUpd);
     const w = v.querySelector('#hero-watch'); if (w) w.onclick = () => this.watch(this.hero);
     v.querySelectorAll('.shortcut').forEach((b) => { b.onclick = () => (b.dataset.go === 'search' ? this.app.go('search', {}) : this.app.go(b.dataset.go, {})); });
@@ -195,7 +206,7 @@ export class HomeScreen {
       const c = this.rowData.find((r) => r.kind === 'cont');
       if (sp.dataset.k === 'cont' && c) this.open('cont', null, c.items[0], c); else if (this.hero) this.watch(this.hero);
     };
-    this.onProg = () => { if (this.app.current() && this.app.current().ctl === this) this.app.reload(); };
+    this.onProg = () => this.redrawWhenStill(1200);
     document.addEventListener('progress-changed', this.onProg);
     const g = v.querySelector('#hero-guide'); if (g) g.onclick = () => this.app.go('guide', { ch: this.hero.id });
     const o = v.querySelector('#hero-over'); if (o) o.onclick = () => { const nn = nowNext(this.hero); if (nn && nn.now) playCatchup(this.hero, nn.now, C.live, () => this.app.reload()); else this.watch(this.hero); };
@@ -281,6 +292,16 @@ export class HomeScreen {
       }
     };
     window.addEventListener('message', this.onYt);
+    // something else starts playing (a film here, or VLC/MX), or the app is put away: the trailer stops
+    // VLC/MX opening or the app going into the background: the trailer player is removed outright,
+    // not just told to stop, so nothing in it can keep sounding behind the other player
+    this.onMediaStart = (e) => {
+      if (!(e.type === 'app-hidden' || (e.detail && e.detail.full))) return;
+      clearTimeout(this.bbPrevTimer); clearTimeout(this.bbTimer); this.ytStop(true);
+      if (e.type === 'app-hidden' || (e.detail && e.detail.external)) { const f = this.view.querySelector('#bb-yt'); if (f) { f.src = 'about:blank'; f.remove(); } this.bbKey = '~'; }
+    };
+    document.addEventListener('media-start', this.onMediaStart);
+    document.addEventListener('app-hidden', this.onMediaStart);
     if (this.layout === 'billboard' && setting('preview') && setting('autoPreview') !== false) this.ytFrame();   // warm up the player now
   }
 
@@ -494,13 +515,15 @@ export class HomeScreen {
     return f;
   }
   ytPlay(list, key) {
+    // never start a trailer under a film, or while the app is in the background
+    if (document.hidden || document.body.classList.contains('playing') || this.app.current()?.ctl !== this) return;
     const f = this.ytFrame();
     if (!f || !f.contentWindow) return;
     this.ytWant = { id: list[0], list, n: 0, key };
     f.contentWindow.postMessage({ cmd: 'play', id: list[0], start: 0 }, '*');
   }
-  ytStop() {
-    if (!this.ytWant) return;
+  ytStop(always = false) {
+    if (!this.ytWant && !always) return;
     this.ytWant = null;
     this.view.classList.remove('bb-trailer');
     const f = this.view.querySelector('#bb-yt');
@@ -534,7 +557,6 @@ export class HomeScreen {
 
   async open(kind, id, data, row) {
     if ((kind === 'cont' || kind === 'rv') && data.torrentItem) {
-      this.app.go('torrent', { item: data.torrentItem, restore: { episode: data.torrentEpisode } });
       return; // Resolve a fresh Debrid URL; saved playback links may have expired.
     }
     if (kind === 'live') {
@@ -567,7 +589,7 @@ export class HomeScreen {
     }
     if (kind === 'cont') {
       const d = row.items[+t.dataset.i];
-      if (d.torrentItem) { this.app.go('torrent', { item: d.torrentItem, restore: { episode: d.torrentEpisode } }); return true; }
+      if (d.torrentItem) return true;
       itemActions(d.key.startsWith('movie:') ? 'movie' : 'episode', d, this.app, { resumeKey: d.key }).then((c) => { if (c) this.app.reload(); });
       return true;
     }
@@ -600,13 +622,26 @@ export class HomeScreen {
     patchNowSlots(this.view);
     if (!this.view.querySelector('.row-cu') && this.cuPool && this.cuPool.length && this.cuPool.every(hasProgs) && !this.cuTried) {
       this.cuTried = true;
-      if (this.rows().some((r) => r.kind === 'cu')) this.app.reload();
+      if (this.rows().some((r) => r.kind === 'cu')) this.redrawWhenStill(4000);
     }
   }
 
+  // Redraw Home only once the remote has been still for a moment, never under a moving finger
+  // (a redraw while you're moving makes the focus jump back).
+  redrawWhenStill(still) {
+    clearTimeout(this.redrawT);
+    const tick = () => {
+      if (!this.app.current() || this.app.current().ctl !== this) return;
+      const idle = performance.now() - (window.__lastNav || 0);
+      if (idle < still || document.body.classList.contains('playing') || document.querySelector('#overlays *')) { this.redrawT = setTimeout(tick, Math.max(300, still - idle)); return; }
+      this.app.reload();
+    };
+    tick();
+  }
+
   destroy() {
-    clearTimeout(this.bbTimer); clearTimeout(this.bbPrevTimer); clearTimeout(this.bbInfoTimer); document.removeEventListener('preview-failed', this.onPvFail); document.removeEventListener('preview-ready', this.onPvReady); window.removeEventListener('message', this.onYt); this.ytStop();
-    document.removeEventListener('progress-changed', this.onProg); clearTimeout(this.previewTimer); stopPreview(); document.removeEventListener('update-available', this.onUpd); }
+    clearTimeout(this.bbTimer); clearTimeout(this.bbPrevTimer); clearTimeout(this.bbInfoTimer); document.removeEventListener('preview-failed', this.onPvFail); document.removeEventListener('preview-ready', this.onPvReady); window.removeEventListener('message', this.onYt); this.ytStop(true); document.removeEventListener('media-start', this.onMediaStart); document.removeEventListener('app-hidden', this.onMediaStart);
+    document.removeEventListener('progress-changed', this.onProg); clearTimeout(this.redrawT); clearTimeout(this.previewTimer); stopPreview(); document.removeEventListener('update-available', this.onUpd); }
 }
 
 // rect of an element in stage coordinates

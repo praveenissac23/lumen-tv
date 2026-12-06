@@ -44,7 +44,6 @@ class NativeBridge(private val act: MainActivity) {
     private val artworkIo = Executors.newFixedThreadPool(3) // never block catalogue/search calls behind posters
     private val bodies = ConcurrentHashMap<Int, String>()
     private val dir: File = File(act.filesDir, "cache").apply { mkdirs() }
-    private var externalTorrent = false
     private var recognizer: SpeechRecognizer? = null
     private var pendingSubtitle: Triple<String, String, String>? = null
     private var subtitleDialog: Dialog? = null
@@ -67,27 +66,6 @@ class NativeBridge(private val act: MainActivity) {
                 emit("artwork", JSONObject().put("id", id).put("ok", false).put("error", "Image could not be loaded"))
             }
         }
-    }
-
-    // The torrent engine is lazy and does not run during normal IPTV browsing.
-    @JavascriptInterface
-    fun torrentPrepare(id:Int,magnet:String) {
-        if(Build.VERSION.SDK_INT<24) { emit("call",JSONObject().put("id",id).put("ok",false).put("error","Local torrent playback needs Android 7 / Fire OS 6 or newer"));return }
-        ui {
-            try {
-                val service=Intent(act,TorrentPlaybackService::class.java)
-                if(Build.VERSION.SDK_INT>=26)act.startForegroundService(service)else act.startService(service)
-                TorrentRuntime.prepare(act,magnet,{message->emit("torrentProgress",JSONObject().put("id",id).put("message",message))}){result,error->torrentReply(id,result,error)}
-            }catch(e:Exception){torrentReply(id,null,e.message?:"Could not start torrent playback")}
-        }
-    }
-    @JavascriptInterface
-    fun torrentStart(id:Int,hash:String,file:Int) = TorrentRuntime.start(act,hash,file,{message->emit("torrentProgress",JSONObject().put("id",id).put("message",message))}){result,error->torrentReply(id,result,error)}
-    @JavascriptInterface
-    fun torrentCancel() = TorrentRuntime.stop(act)
-    private fun torrentReply(id:Int,result:JSONObject?,error:String?) {
-        if(result!=null)bodies[id]=result.toString()
-        emit("call",JSONObject().put("id",id).put("ok",result!=null).put("error",error?:""))
     }
 
     // ---------- device ----------
@@ -374,6 +352,9 @@ class NativeBridge(private val act: MainActivity) {
         val download = o.optString("mode") == "download"
         val magnet = o.optString("mode") == "magnet"
         val pos = o.optLong("position", 0)
+        // Another player takes over: Lumen's own player stops for good (not just pauses), so it
+        // can never start up again underneath, in the background, when Lumen comes back.
+        if (!download && !magnet) act.runOnUiThread { act.player.stop() }
         val uri = Uri.parse(url)
         val subtitleUri = o.optString("subtitle").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             ?.takeIf { it.scheme == "content" && it.authority == "${act.packageName}.files" }
@@ -427,7 +408,7 @@ class NativeBridge(private val act: MainActivity) {
             }
         }
         // Download managers register for plain links; players for video types. Try both, then share as text.
-        val directVlc = if((o.optBoolean("torrent") || subtitleUri != null) &&
+        val directVlc = if(subtitleUri != null &&
             !download && !magnet && pkg=="org.videolan.vlc") {
             val video=base("video/*").setClassName(pkg,"org.videolan.vlc.gui.video.VideoPlayerActivity")
                 .putExtra("from_external",true)
@@ -455,7 +436,6 @@ class NativeBridge(private val act: MainActivity) {
                         // so Continue watching works with them too. That needs a result, so no new task.
                         intent.flags = intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
                         intent.putExtra("return_result", true)
-                        externalTorrent = TorrentRuntime.current?.owns(url) == true
                         act.startActivityForResult(intent, MainActivity.REQ_EXT)
                     }
                     else act.startActivity(intent)
@@ -793,21 +773,27 @@ class NativeBridge(private val act: MainActivity) {
     /** Native search box: the TV keyboard opens, and holding the remote's mic button dictates into it. */
     @JavascriptInterface
     fun textInput(title: String, hint: String, initial: String) = ui {
+        // one search box at a time: a second one stacked on top left the first behind it, and
+        // with its keyboard closed the mic button went to Alexa instead
+        if (textOpen && android.os.SystemClock.elapsedRealtime() - textOpenedAt < 120_000) return@ui
+        textOpen = true; textOpenedAt = android.os.SystemClock.elapsedRealtime()
         try {
             act.startActivityForResult(Intent(act, SearchActivity::class.java)
                 .putExtra(SearchActivity.EXTRA_TITLE, title).putExtra(SearchActivity.EXTRA_HINT, hint)
                 .putExtra(SearchActivity.EXTRA_INITIAL, initial), MainActivity.REQ_TEXT)
         } catch (e: Exception) {
+            textOpen = false
             emit("textinput", JSONObject().put("text", JSONObject.NULL))
         }
     }
+    private var textOpen = false
+    private var textOpenedAt = 0L
 
     fun onPlayerResult(data: Intent?) {
         val x = data?.extras
         // VLC is singleTask; Android can return an empty cancellation while its
         // real player is still opening. Only a documented player result can end
         // a local stream. Idle cleanup/Stop still handles players with no result.
-        if(externalTorrent && data?.action!="org.videolan.vlc.player.result" && x?.containsKey("end_by")!=true) return
         var pos = -1L; var dur = 0L
         if (x != null) {
             pos = when {
@@ -822,11 +808,10 @@ class NativeBridge(private val act: MainActivity) {
             }
         }
         val done = x?.getString("end_by") == "playback_completion"
-        if(externalTorrent) { externalTorrent=false;TorrentRuntime.stop(act) }
         emit("extplayer", JSONObject().put("pos", pos).put("dur", dur).put("done", done))
     }
 
-    fun onTextResult(text: String?) { emit("textinput", JSONObject().put("text", text ?: JSONObject.NULL)) }
+    fun onTextResult(text: String?) { textOpen = false; emit("textinput", JSONObject().put("text", text ?: JSONObject.NULL)) }
 
     /** Opens the TV's on-screen keyboard (on Fire TV, holding the Alexa button there dictates text). */
     @JavascriptInterface
@@ -841,6 +826,9 @@ class NativeBridge(private val act: MainActivity) {
     // ---------- self update ----------
     @JavascriptInterface
     fun installUpdate(url: String) { act.updater.install(url, "auto") { e, d -> emit(e, d) } }
+
+    @JavascriptInterface
+    fun prefetchUpdate(url: String) { act.updater.prefetch(url) { e, d -> emit(e, d) } }
 
     @JavascriptInterface
     fun installUpdateWith(url: String, mode: String) { act.updater.install(url, mode) { e, d -> emit(e, d) } }

@@ -30,7 +30,6 @@ try:
     page.add_init_script('localStorage.setItem("c:debrid-accounts",JSON.stringify({rd:{key:"TEST_FIXTURE_ONLY"},ad:{key:"TEST_FIXTURE_ONLY"}}));')
     page.route('https://v3-cinemeta.strem.io/**', lambda route: route.fulfill(json={'metas':[meta]} if '/catalog/movie/' in route.request.url else {'metas':[]}))
     page.route('https://source.test/**', lambda route: route.fulfill(json={'streams':[{'name':'1080p','title':'English · 2 GB','url':'https://cdn.test/video.mp4'},{'name':'720p','infoHash':'a'*40,'title':'seeders: 123'}]}))
-    page.route('https://torrentio.strem.fun/**', lambda route: route.fulfill(json={'streams':[*({'name':'1080p','title':'Internet release · seeders: 999','infoHash':format(i+1,'040x'),'fileIdx':0} for i in range(40))]}))
     mutations=[]
     def account_fixture(route):
         url=route.request.url
@@ -75,54 +74,12 @@ try:
     assert page.locator('#sr-input').input_value()==chosen
     focused()
     page.evaluate('__app.go("search",{q:"spiderman"},{root:true})')
-    page.wait_for_selector('[data-torrent="0"]',state='attached')
+    page.wait_for_selector('[data-tab=debrid]')
+    assert page.locator('[data-tab=torrents]').count() == 0, 'The Torrents tab is gone'
     assert page.locator('[data-tab=lumen]').get_attribute('aria-pressed') == 'true'
-    page.locator('[data-tab=torrents]').click()
-    page.locator('[data-torrent="0"]').click()
-    page.wait_for_selector('[data-source="0"]')
-    assert page.locator('#td-play,#td-download,#td-provider').count()==0
-    assert 'Direct video link' in page.locator('[data-source="0"]').inner_text()
-    assert 'internet torrents' in page.locator('#td-status').inner_text()
-    page.wait_for_function('document.querySelectorAll(".td-debrid").length===2')
-    ready=page.locator('.td-debrid').filter(has_text='Ready in AllDebrid')
-    assert ready.count()==1
-    assert page.locator('[data-source="4"]').get_attribute('class').find('td-debrid')<0
-    page.locator('[data-source="2"]').focus()
-    # Let the application reveal the selected row through its normal D-pad path.
-    page.keyboard.press('ArrowDown'); page.keyboard.press('ArrowUp')
-    page.wait_for_timeout(200)
-    page.screenshot(path=str(ROOT/'build/navigation-shots/torrent-source-play.png'))
-    page.keyboard.down('Enter'); page.wait_for_timeout(800); page.keyboard.up('Enter')
-    page.wait_for_selector('.sheet-wrap')
-    assert 'Upload to AllDebrid' in page.locator('.sheet').inner_text()
-    assert 'Open with another player' in page.locator('.sheet').inner_text()
-    assert not mutations,mutations
-    page.screenshot(path=str(ROOT/'build/navigation-shots/torrent-long-press.png'))
-    page.locator('.sheet-item').filter(has_text='Download using').click()
-    page.wait_for_selector('.sheet h2')
-    assert '1DM' in page.locator('.sheet').inner_text()
-    page.screenshot(path=str(ROOT/'build/navigation-shots/torrent-download-choices.png'))
-    page.keyboard.press('Escape')
-    page.wait_for_selector('.sheet-wrap',state='detached')
-    focused()
-    # A short OK starts VLC directly; menus remain on hold/Menu/Right.
-    page.evaluate("window.__plays=[];__app.current().ctl.launch=function(download,options){window.__plays.push({index:this.index,download,pkg:options.pkg})};true")
-    page.locator('[data-source="0"]').focus()
-    page.keyboard.press('Enter')
-    assert page.locator('.sheet-wrap').count()==0
-    assert page.evaluate('__plays')==[{'index':0,'download':False,'pkg':'org.videolan.vlc'}]
-    for _ in range(12):
-        page.keyboard.press('ArrowDown'); focused()
-    assert page.evaluate('document.activeElement.hasAttribute("data-source")')
-    page.keyboard.press('ContextMenu'); page.wait_for_selector('.sheet-wrap')
-    assert 'Upload to AllDebrid' in page.locator('.sheet').inner_text()
-    page.screenshot(path=str(ROOT/'build/navigation-shots/source-more-options.png'))
-    page.keyboard.press('Escape'); focused()
-    page.keyboard.press('Escape')
-    page.wait_for_selector('[data-torrent="0"]')
-    assert page.locator('[data-tab=torrents]').get_attribute('aria-pressed') == 'true'
-    assert page.locator('#sr-input').input_value() == 'spiderman'
-    page.wait_for_function('document.activeElement.hasAttribute("data-torrent")')
+    page.locator('[data-tab=debrid]').click()
+    assert page.locator('[data-tab=debrid]').get_attribute('aria-pressed') == 'true'
+    page.locator('[data-tab=debrid]').focus()
     # Holding Right stays on the row and never escapes into another group.
     page.keyboard.down('ArrowRight')
     page.keyboard.up('ArrowRight')

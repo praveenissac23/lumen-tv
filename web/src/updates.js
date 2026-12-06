@@ -44,19 +44,22 @@ export async function checkForUpdate({ quiet = true } = {}) {
   }
 }
 
-// Check on start, hourly, and when the app comes back to the screen.
-// With "Update the app automatically" on (TV), a new build downloads by itself and
-// Android's Install screen appears: one press. Never while something is playing.
+// Check on start, hourly, and when the app comes back to the screen. A new build downloads
+// quietly in the background (TV); once it's on the TV a small "Update ready" button appears on
+// Home and one press opens Android's Install screen. Nothing pops up while you're watching or
+// browsing. Right after the app opens, a downloaded update offers itself straight away.
+const openedAt = Date.now();
 async function autoUpdate() {
   const u = await checkForUpdate();
-  if (!u || isMac() || setting('autoAppUpdate') === false || update.autoTried === u.build) return;
-  if (document.body.classList.contains('playing') || document.querySelector('#overlays .sheet-wrap')) {
-    setTimeout(autoUpdate, 60 * 1000);          // try again once playback / menus are closed
-    return;
-  }
-  update.autoTried = u.build;
-  const s = installUpdate();
-  if (s && N.device().canInstall !== false) { const b = s.root.querySelector('[data-a=go]'); if (b) b.click(); }
+  if (!u || isMac()) return;
+  if (setting('autoAppUpdate') !== false && N.prefetchUpdate) N.prefetchUpdate(u.url);
+}
+function offerAtStart() {
+  const u = update.available;
+  if (!u || !update.ready || update.offered === u.build || setting('autoAppUpdate') === false) return;
+  if (Date.now() - openedAt > 90 * 1000 || document.body.classList.contains('playing') || document.querySelector('#overlays .sheet-wrap')) return;
+  update.offered = u.build;
+  installUpdate();
 }
 export function startUpdateChecks() {
   if (!N.isNative || setting('autoUpdateCheck') === false) return;
@@ -72,6 +75,12 @@ export function installUpdate() {
   const u = update.available;
   if (!u) return;
   const mac = isMac();
+  // already downloaded and allowed to install: no window, straight to Android's Install screen
+  if (!mac && update.ready && N.device().canInstall !== false) {
+    toast(`Installing build ${u.build}. Choose Install on the next screen.`);
+    N.installUpdateWith(u.url, 'auto');
+    return null;
+  }
   const root = el(`<div class="sheet-wrap center" data-trap><div class="sheet update-sheet">
     <div class="pin-head">${icon('download')}<div><h2>Update to build ${u.build}</h2><p>You have build ${currentBuild()}. Your settings and favourites stay.</p></div></div>
     ${u.notes ? `<p class="update-notes">${esc(u.notes)}</p>` : ''}
@@ -101,7 +110,7 @@ export function installUpdate() {
     focus(q('[data-a=recheck]'));
   };
   const start = (mode) => {
-    q('.update-progress').hidden = false; q('.upd-log').hidden = false;
+    q('.update-progress').hidden = false;
     q('[data-a=go]').hidden = true; q('[data-a=recheck]').hidden = true; q('.upd-perm').hidden = true;
     focus(q('[data-a=later]'));
     N.installUpdateWith(u.url, mode);
@@ -126,11 +135,13 @@ N.on('update', (d) => {
   const pct = document.getElementById('upd-pct');
   const bar = document.querySelector('.update-progress .bar i');
   const log = document.querySelector('.upd-log');
-  if (d.state === 'log' && log) { log.hidden = false; log.insertAdjacentHTML('beforeend', `<li>${esc(d.text)}</li>`); }
+  if (d.state === 'log' && log) log.insertAdjacentHTML('beforeend', `<li>${esc(d.text)}</li>`);   // shown only if something goes wrong
+  if (d.state === 'ready') { update.ready = true; document.dispatchEvent(new CustomEvent('update-available')); setTimeout(offerAtStart, 300); return; }
   if (d.state === 'downloading') { if (bar) bar.style.width = d.pct + '%'; if (pct) pct.textContent = `Downloading ${d.pct}%`; }
   if (d.state === 'installing' && pct) pct.textContent = isMac() ? 'Installing. Lumen TV will restart in a moment.' : 'Choose Install (or Update) on the next screen. Lumen TV reopens by itself when it’s done.';
   if ((d.state === 'permission' || d.state === 'permission-manual') && pct) pct.textContent = 'One time only: ' + PERM_STEPS;
   if (d.state === 'error') {
+    if (log && log.children.length) log.hidden = false;
     if (pct) pct.textContent = `Update failed: ${d.msg}`;
     toast(`Update failed: ${d.msg}`, 'err');
     if (installUpdate.showOthers) installUpdate.showOthers();

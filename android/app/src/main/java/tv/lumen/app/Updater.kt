@@ -36,15 +36,18 @@ class Updater(private val act: MainActivity) {
             if (!ok) emit("update", JSONObject().put("state", "error").put("msg", "Downloader isn’t installed. Install it from the Amazon Appstore, or turn on Install unknown apps for Lumen TV."))
             return
         }
-        if (busy) return
+        val ready = cached(url)
+        if (ready.exists()) {                       // already downloaded in the background: straight to Install
+            emit("update", JSONObject().put("state", "installing"))
+            act.runOnUiThread { if (mode == "amazon") openSystemInstaller(ready, emit) else openInstaller(ready, emit) }
+            return
+        }
+        if (busy) { waiting = mode; return }        // the background download finishes, then installs
         busy = true
         log(emit, "Permission to install updates: " + (if (canInstall()) "on" else "off"))
         Thread {
             try {
-                val dir = File(act.cacheDir, "updates").apply { mkdirs() }
-                dir.listFiles()?.forEach { it.delete() }
-                val apk = File(dir, "lumen-tv.apk")
-                download(url, apk) { pct -> emit("update", JSONObject().put("state", "downloading").put("pct", pct)) }
+                val apk = fetch(url) { pct -> emit("update", JSONObject().put("state", "downloading").put("pct", pct)) }
                 log(emit, "Downloaded ${apk.length() / 1024} KB")
                 emit("update", JSONObject().put("state", "installing"))
                 act.runOnUiThread { if (mode == "amazon") openSystemInstaller(apk, emit) else openInstaller(apk, emit) }
@@ -53,6 +56,35 @@ class Updater(private val act: MainActivity) {
             } finally {
                 busy = false
             }
+        }.start()
+    }
+
+    private var waiting: String? = null
+    private fun dir() = File(act.cacheDir, "updates").apply { mkdirs() }
+    private fun cached(url: String) = File(dir(), "lumen-" + Integer.toHexString(url.hashCode()) + ".apk")
+
+    /** Downloads to a temporary file and only then names it, so a half download is never installed. */
+    private fun fetch(url: String, progress: (Int) -> Unit): File {
+        val apk = cached(url)
+        if (apk.exists()) return apk
+        dir().listFiles()?.forEach { if (it != apk) it.delete() }   // older builds' files
+        val part = File(dir(), apk.name + ".part")
+        download(url, part, progress)
+        if (!part.renameTo(apk)) throw IllegalStateException("Couldn't save the update")
+        return apk
+    }
+
+    /** Quietly downloads a new build in the background, so installing it later is one press. */
+    fun prefetch(url: String, emit: (String, JSONObject) -> Unit) {
+        if (cached(url).exists()) { emit("update", JSONObject().put("state", "ready")); return }
+        if (busy) return
+        busy = true
+        Thread {
+            var ok = false
+            try { fetch(url) { }; ok = true } catch (e: Exception) { } finally { busy = false }
+            if (ok) emit("update", JSONObject().put("state", "ready"))
+            val m = waiting
+            if (m != null) { waiting = null; act.runOnUiThread { install(url, m, emit) } }
         }.start()
     }
 
@@ -95,6 +127,7 @@ class Updater(private val act: MainActivity) {
                     }
                 }
             }
+            if (total > 0 && done != total) throw IllegalStateException("The download was cut short")
         } finally { c.disconnect() }
     }
 

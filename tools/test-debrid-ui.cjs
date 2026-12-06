@@ -6,7 +6,7 @@ const bundle = esbuild.buildSync({ stdin: {
   contents: `import {DebridScreen} from './web/src/screens/debrid.js';
     import {SearchScreen} from './web/src/screens/searchview.js';
     import * as db from './web/src/debrid-library.js';
-    import {saveAccount} from './web/src/torrents.js';
+    import {saveAccount} from './web/src/debrid-api.js';
     import {setting,set} from './web/src/store.js';
     window.test={DebridScreen,SearchScreen,db,saveAccount,setting,set};`,
   resolveDir: process.cwd(),

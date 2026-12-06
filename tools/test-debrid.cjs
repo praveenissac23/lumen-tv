@@ -18,7 +18,7 @@ const mock = {
     cacheWrite: (key, value) => cache.set(key, value),
   },
   './store.js': { S: state, set: (key, val) => { state[key] = val; } },
-  './torrents.js': {
+  './debrid-api.js': {
     accounts: () => ({ ad: { key: 'fixture' } }),
     flattenFiles: function flatten(files, prefix = '') {
       return files.flatMap((f) => Array.isArray(f.e) ? flatten(f.e, prefix + f.n + '/') :

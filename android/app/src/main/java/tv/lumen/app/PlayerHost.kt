@@ -175,6 +175,7 @@ class PlayerHost(
         val live = opts.optBoolean("live", true)
         if (player != null && builtForLive != live) { player?.release(); player = null }   // films get the big buffer
         val p = player ?: build(live).also { player = it }
+        p.stop(); p.clearMediaItems()            // whatever played before is gone before the next one loads
         extSubs.clear()
         p.setPlaybackSpeed(1f)
         emit("cues", JSONObject().put("text", ""))
@@ -195,8 +196,9 @@ class PlayerHost(
     }
 
     fun stop() {
-        player?.let { it.stop(); it.clearMediaItems() }
+        player?.let { it.playWhenReady = false; it.stop(); it.clearMediaItems() }
         lastUrl = null
+        wasPlaying = false
         surface.visibility = View.INVISIBLE
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         main.removeCallbacks(ticker)
@@ -333,6 +335,9 @@ class PlayerHost(
         }
         wasPlaying = false
     }
+
+    /** For the playback test: what Lumen's own player is doing. */
+    fun debugState(): String = player?.let { "state=${it.playbackState} playWhenReady=${it.playWhenReady}" } ?: "none"
 
     fun release() { main.removeCallbacks(ticker); player?.release(); player = null }
 

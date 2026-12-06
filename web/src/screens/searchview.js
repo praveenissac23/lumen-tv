@@ -4,8 +4,7 @@ import { S, pushSearch, isFav } from '../store.js';
 import { esc, hhmm, now, dayLabel, debounce } from '../util.js';
 import { focus } from '../nav.js';
 import { icon, logo, poster, progressBar, stars, nowSlot, patchNowSlots } from '../ui.js';
-import { findTitles } from '../torrents.js';
-import { accounts } from '../torrents.js';
+import { accounts } from '../debrid-api.js';
 import { library, allItems, playlists, refreshLibrary } from '../debrid-library.js';
 import { playDebrid, addFileToPlaylist } from './debrid.js';
 import { search, suggestFrom, searchOnTv } from '../search.js';
@@ -20,8 +19,7 @@ export class SearchScreen {
   constructor(view, params, app) {
     this.app = app; this.view = view; this.params = params;
     this.q = params.restore?.q ?? params.q ?? '';
-    this.tab = params.restore?.tab || 'lumen'; this.dead = false; this.torrentToken = 0;
-    this.restoreTorrent = params.restore?.lastTorrent || '';
+    this.tab = params.restore?.tab === 'debrid' ? 'debrid' : 'lumen'; this.dead = false;
     view.innerHTML = `<div class="sr">
       <aside class="sr-kb" data-zone="srkb"><div class="sr-kb-scroll" data-scroll="y" data-pad="14"><div class="sr-kb-track">
         <div class="sr-box">${icon('search')}<input class="sr-input" id="sr-input" value="${esc(this.q)}" placeholder="Search" autocomplete="off" spellcheck="false" readonly inputmode="none" tabindex="-1">
@@ -32,9 +30,8 @@ export class SearchScreen {
         <div class="sr-sugg" id="sr-sugg" data-group="sugg"></div>
       </div></div></aside>
       <section class="sr-results" data-zone="srres">
-        <div class="sr-tabs" data-group="srtabs"><button class="f sr-tab" data-tab="lumen">Lumen TV</button><button class="f sr-tab" data-tab="debrid">Debrid <small id="sr-debrid-count"></small></button><button class="f sr-tab" data-tab="torrents">Torrents <small id="sr-torrent-count"></small></button></div>
+        <div class="sr-tabs" data-group="srtabs"><button class="f sr-tab" data-tab="lumen">Lumen TV</button><button class="f sr-tab" data-tab="debrid">Debrid <small id="sr-debrid-count"></small></button></div>
         <div class="sr-scroll sr-lumen-pane" data-scroll="y" data-pad="0"><div class="sr-track" id="sr-track"></div></div>
-        <div class="sr-scroll sr-torrent-pane" data-scroll="y" data-pad="0" hidden><div class="sr-track" id="sr-torrents" aria-live="polite"></div></div>
         <div class="sr-scroll sr-debrid-pane" data-scroll="y" data-pad="0" hidden><div class="sr-track" id="sr-debrid" aria-live="polite"></div></div>
       </section>
     </div>`;
@@ -64,9 +61,6 @@ export class SearchScreen {
         else addFileToPlaylist(db.dataset.dbAdd).then(() => this.paintDebrid());
         return;
       }
-      const torrent = e.target.closest('[data-torrent]');
-      if (torrent) { const item = this.titles?.[+torrent.dataset.torrent]; if (item) { this.lastTorrent = item.id; pushSearch(this.q); app.go('torrent', { item }); } return; }
-      if (e.target.closest('[data-torrent-retry]')) { this.lastTorrentQ = null; this.searchTorrents(); return; }
       const s = e.target.closest('[data-q]');
       if (s) { this.q = s.dataset.q; this.input.value = this.q; this.paint(); return; }
       const t = e.target.closest('.res');
@@ -93,7 +87,6 @@ export class SearchScreen {
 
   paint() {
     if (this.dead) return;
-    this.searchTorrents();
     this.paintDebrid();
     const suggestionIndex = [...this.view.querySelectorAll('#sr-sugg .f')].indexOf(document.activeElement);
     const q = this.q.trim();
@@ -149,7 +142,6 @@ export class SearchScreen {
   applyTab() {
     this.view.querySelectorAll('[data-tab]').forEach((b) => { b.classList.toggle('on', b.dataset.tab === this.tab); b.setAttribute('aria-pressed', String(b.dataset.tab === this.tab)); });
     this.view.querySelector('.sr-lumen-pane').hidden = this.tab !== 'lumen';
-    this.view.querySelector('.sr-torrent-pane').hidden = this.tab !== 'torrents';
     this.view.querySelector('.sr-debrid-pane').hidden = this.tab !== 'debrid';
   }
   paintDebrid() {
@@ -160,7 +152,7 @@ export class SearchScreen {
     const groups = q.length >= 2 ? playlists().filter((p) => p.name.toLowerCase().includes(q)) : [];
     count.textContent = matches.length || groups.length ? `(${matches.length + groups.length})` : '';
     if (!accounts().ad?.key) {
-      host.innerHTML = '<div class="db-empty"><h2>Connect AllDebrid</h2><p>Open Settings → Debrid and torrents to connect your account.</p></div>';
+      host.innerHTML = '<div class="db-empty"><h2>Connect AllDebrid</h2><p>Open Settings → Debrid to connect your account.</p></div>';
       return;
     }
     if (q.length < 2) {
@@ -180,50 +172,8 @@ export class SearchScreen {
     this.tab = tab; this.applyTab();
     focus(this.view.querySelector(`[data-tab="${tab}"]`));
   }
-  searchTorrents() {
-    const q = this.q.trim();
-    if (this.lastTorrentQ === q) return;
-    this.lastTorrentQ = q;
-    clearTimeout(this.torrentTimer);
-    const token = ++this.torrentToken;
-    const host = this.view.querySelector('#sr-torrents'), count = this.view.querySelector('#sr-torrent-count');
-    const hadFocus = host.contains(document.activeElement);
-    host._off = 0; host.style.transform = '';
-    this.titles = [];
-    count.textContent = '';
-    host.innerHTML = `<p class="sr-count">${q.length < 2 ? 'Type at least two characters to search films and series.' : 'Searching films and series…'}</p>`;
-    if (hadFocus) focus(this.view.querySelector('[data-tab="torrents"]'));
-    if (q.length < 2) return;
-    // Independent from IPTV, debounced so remote typing never queues dozens of requests.
-    this.torrentTimer = setTimeout(async () => {
-      if (this.torrentInFlight) return; // latest query resumes when the active request finishes
-      this.torrentInFlight = true;
-      try {
-        const titles = await findTitles(q);
-        if (this.dead || token !== this.torrentToken) return;
-        this.titles = titles; count.textContent = `(${titles.length})`;
-        const row = (type, label) => {
-          const entries = titles.map((m, i) => ({ m, i })).filter(({ m }) => m.type === type);
-          return entries.length ? `<section class="sr-sec"><h2>${label}<small>${entries.length}</small></h2><div class="row-clip" data-scroll="x" data-pad="40" data-anchor="start"><div class="row-track" data-group="torrent-${type}">${entries.map(({ m, i }) => `<button class="f tile poster-tile" data-torrent="${i}">${poster(m)}<span class="pt-cap"><b>${esc(m.name)}</b><small>${esc(m.year)}</small></span></button>`).join('')}</div></div></section>` : '';
-        };
-        host.innerHTML = `<p class="sr-count">${titles.length ? 'Online titles · Select a title to find sources' : 'No online titles found. Try fewer words.'}</p>${row('movie', 'Films')}${row('series', 'Series')}`;
-        if (this.restoreTorrent && this.tab === 'torrents' && document.activeElement === this.view.querySelector('[data-tab="torrents"]')) {
-          const i = titles.findIndex((m) => m.id === this.restoreTorrent);
-          if (i >= 0) focus(host.querySelector(`[data-torrent="${i}"]`));
-        }
-        this.restoreTorrent = '';
-      } catch (e) {
-        if (this.dead || token !== this.torrentToken) return;
-        host.innerHTML = `<p class="sr-count">${esc(e.message)}</p><button class="f btn" data-torrent-retry>Retry search</button>`;
-      } finally {
-        this.torrentInFlight = false;
-        if (!this.dead && token !== this.torrentToken && this.q.trim().length >= 2) { this.lastTorrentQ = null; this.searchTorrents(); }
-      }
-    }, 450);
-  }
-
   resultFocus() {
-    return this.view.querySelector(this.tab === 'torrents' ? '.sr-torrent-pane .f' : this.tab === 'debrid' ? '.sr-debrid-pane .f' : '.sr-lumen-pane .f') || this.view.querySelector(`[data-tab="${this.tab}"]`);
+    return this.view.querySelector(this.tab === 'debrid' ? '.sr-debrid-pane .f' : '.sr-lumen-pane .f') || this.view.querySelector(`[data-tab="${this.tab}"]`);
   }
 
   bestCard(b, t) {
@@ -360,12 +310,12 @@ export class SearchScreen {
       return;
     }
     if (this.params.ime) { focus(this.view.querySelector('#sr-dictate')); return; }
-    if (['torrents','debrid'].includes(this.params.restore?.tab)) { focus(this.view.querySelector(`[data-tab="${this.params.restore.tab}"]`)); return; }
+    if (this.params.restore?.tab === 'debrid') { focus(this.view.querySelector(`[data-tab="${this.params.restore.tab}"]`)); return; }
     if (this.params.voice) { focus(this.resultFocus()); return; }
     focus(this.view.querySelector('.key'));
   }
-  save() { return { q: this.q, tab: this.tab, lastTorrent: this.lastTorrent }; }
-  destroy() { this.dead = true; ++this.tvToken; ++this.torrentToken; clearTimeout(this.torrentTimer); clearInterval(this.dbTimer); this.run.cancel(); document.removeEventListener('debrid-library-changed', this.dbListener); }
+  save() { return { q: this.q, tab: this.tab }; }
+  destroy() { this.dead = true; ++this.tvToken; clearInterval(this.dbTimer); this.run.cancel(); document.removeEventListener('debrid-library-changed', this.dbListener); }
 }
 
 export function tryLines() {

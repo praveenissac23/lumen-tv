@@ -9,6 +9,9 @@ if (N) document.documentElement.classList.add('native');
 
 const listeners = {};
 export function on(evt, fn) { (listeners[evt] ||= []).push(fn); }
+// The app went into the background (another player opened, Home pressed): stop trailers too.
+on('lifecycle', (d) => { if (d && d.state === 'stop') document.dispatchEvent(new CustomEvent('app-hidden')); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) document.dispatchEvent(new CustomEvent('app-hidden')); });
 function emit(evt, data) { (listeners[evt] || []).forEach((f) => f(data)); }
 
 const pending = new Map();
@@ -17,7 +20,6 @@ let seq = 0;
 // Native -> JS entry point.
 window.__nat = (evt, data) => {
   if (typeof data === 'string') { try { data = JSON.parse(data); } catch { /* keep string */ } }
-  if (evt === 'torrentProgress') { pending.get(data.id)?.progress?.(data.message); return; }
   if (evt === 'head' || evt === 'call' || evt === 'artwork') {
     const p = pending.get(data.id);
     if (!p) { if (evt === 'artwork' && data.ok) N.take(data.id); return; }
@@ -135,7 +137,11 @@ function frac(rect) {
   const W = v.w, H = v.h;
   return { fx: (b.left + rect.x * k) / W, fy: (b.top + rect.y * k) / H, fw: (rect.w * k) / W, fh: (rect.h * k) / H };
 }
+// Any trailer still playing in the background stops whenever something else starts playing,
+// here or in another player app (otherwise its sound carries on underneath the film).
+const mediaStart = (full, external = false) => document.dispatchEvent(new CustomEvent('media-start', { detail: { full, external } }));
 export function play(url, { rect = null, start = 0, live = true } = {}) {
+  mediaStart(!rect);
   if (N) { N.play(url, JSON.stringify({ rect: frac(rect), start, live })); return; }
   video ||= document.getElementById('webvideo');
   if (!video) return;
@@ -228,8 +234,9 @@ export function installedApps() {
   return KNOWN_APPS.filter((a) => ['com.dv.adm', 'idm.internet.download.manager', 'org.videolan.vlc', 'com.mxtech.videoplayer.ad'].includes(a.pkg));
 }
 // mode: 'play' | 'download'; pkg '' opens Android's app chooser
-export function openWith(pkg, url, { title = '', file = '', mode = 'play', position = 0, torrent = false, subtitle = '' } = {}) {
-  if (N) return N.openWith(pkg, url, JSON.stringify({ title, file, mode, position, subtitle, ...(torrent?{torrent:true}:{}) }));
+export function openWith(pkg, url, { title = '', file = '', mode = 'play', position = 0, subtitle = '' } = {}) {
+  if (mode === 'play') mediaStart(true, true);
+  if (N) return N.openWith(pkg, url, JSON.stringify({ title, file, mode, position, subtitle }));
   window.open(url, '_blank');
   return true;
 }
@@ -287,31 +294,20 @@ export function showKeyboard() { if (N) N.showKeyboard(); }
 // Native search box (TextEntry.kt): the TV keyboard opens; holding the remote's mic button dictates.
 // Resolves with the text, or null if cancelled. Returns null when not running on the TV.
 let textWaiter = null;
+let textOpenedAt = 0;
 export function textInput(title, hint, initial = '') {
   if (!N || !N.textInput) return null;
+  // the box is already open (a second press, or Search opened it and the mic was pressed too):
+  // keep that one and hand its answer to whoever asks last, instead of stacking another box
+  if (textWaiter && Date.now() - textOpenedAt < 120000) return new Promise((resolve) => { const prev = textWaiter; textWaiter = (t) => { prev(null); resolve(t); }; });
+  textOpenedAt = Date.now();
   return new Promise((resolve) => {
-    if (textWaiter) textWaiter(null);
     textWaiter = resolve;
     N.textInput(title, hint, initial || '');
   });
 }
 on('textinput', (d) => { const w = textWaiter; textWaiter = null; if (w) w(d && d.text ? String(d.text) : null); });
+export function prefetchUpdate(url) { if (N && N.prefetchUpdate) N.prefetchUpdate(url); }
 export function installUpdate(url) { if (N && N.installUpdate) N.installUpdate(url); }
 // mode: 'auto' | 'amazon' | 'downloader' (TV only)
 export function installUpdateWith(url, mode) { if (N && N.installUpdateWith) N.installUpdateWith(url, mode); else installUpdate(url); }
-
-
-// Lazy, built-in torrent playback: only requested after a source action is chosen.
-export const hasLocalTorrentEngine = !!(N && N.torrentPrepare && N.torrentStart && (+device().sdk || 24) >= 24);
-function torrentRequest(method,args,timeout,progress) {
-  if(!hasLocalTorrentEngine) return Promise.reject(new Error('This build has no local torrent engine.'));
-  const id=++seq;
-  return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{pending.delete(id);if(N.torrentCancel)N.torrentCancel();reject(new Error('Torrent playback timed out. Try a source with more seeders.'));},timeout);
-    pending.set(id,{progress,resolve:raw=>{clearTimeout(timer);try{resolve(JSON.parse(raw));}catch{reject(new Error('Invalid torrent engine response.'));}},reject:e=>{clearTimeout(timer);reject(e)}});
-    try { N[method](id,...args); } catch(e){pending.delete(id);clearTimeout(timer);reject(e);}
-  });
-}
-export const torrentPrepare = (magnet,progress) => torrentRequest('torrentPrepare',[magnet],45000,progress);
-export const torrentStart = (hash,file,progress) => torrentRequest('torrentStart',[hash,file],55000,progress);
-export function torrentCancel() { if(N && N.torrentCancel)N.torrentCancel(); }

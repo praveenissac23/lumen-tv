@@ -18,11 +18,11 @@ import { esc } from '../util.js';
 import { focus, focusFirst } from '../nav.js';
 import { icon, toast, sheet, form, pinPad } from '../ui.js';
 import * as N from '../native.js';
-import { accounts, saveAccount, validateAccount, validateSource, preferredProvider, PROVIDERS } from '../torrents.js';
+import { accounts, saveAccount, validateAccount, preferredProvider, PROVIDERS } from '../debrid-api.js';
 
 const SECTIONS = [
   ['playlists', 'Playlists', 'list'], ['home', 'Home screen', 'home'], ['langs', 'Languages', 'globe'], ['look', 'Theme and wallpaper', 'image'],
-  ['downloads', 'Downloads and players', 'download'], ['debrid', 'Debrid and torrents', 'globe'], ['subs', 'Subtitles', 'subtitles'], ['phone', 'Phone remote', 'phone'],
+  ['downloads', 'Downloads and players', 'download'], ['debrid', 'Debrid', 'globe'], ['subs', 'Subtitles', 'subtitles'], ['phone', 'Phone remote', 'phone'],
   ['voice', 'Voice search', 'mic'], ['parental', 'Parental control', 'lock'], ['cats', 'Categories', 'eyeOff'],
   ['playback', 'Playback', 'play'], ['guide', 'TV guide', 'guide'], ['about', 'About', 'tv'],
 ];
@@ -199,16 +199,10 @@ export class SettingsScreen {
 
   debrid() {
     const a = accounts();
-    return `<h1>Debrid and torrents</h1><p class="st-intro">Torrents searches internet torrent indexes. Debrid prepares and plays the torrent you choose; search is not limited to your Debrid cloud. Press OK on a source to play in VLC. Hold OK or press Menu for downloads and Debrid uploads. Lumen TV remains your default tab.</p>
+    return `<h1>Debrid</h1><p class="st-intro">Connect your AllDebrid or Real-Debrid account to play your own uploaded files from the Debrid page and the Debrid tab in Search. Press OK on a file to play it; hold OK or press Menu for other players and downloads.</p>
       ${Object.entries(PROVIDERS).map(([id, name]) => this.row(name, a[id]?.key ? '<span class="pill on">Key saved</span>' : '<span class="pill">Connect</span>', 'debrid-key', id, a[id]?.key ? (preferredProvider() === id ? 'Preferred provider · Verify or disconnect' : 'Verify or disconnect') : 'Use an API key from your provider account')).join('')}
       ${this.row('Preferred Debrid provider', esc(PROVIDERS[preferredProvider()] || 'Connect an account first'), 'debrid-preferred')}
-      <h2>Torrent playback</h2>
-      ${N.hasLocalTorrentEngine ? '<p class="st-intro">Built-in streaming is ready. Select a source and press OK to play in VLC. Hold OK or press Menu to choose another player. No separate torrent app or Debrid upload is required. Sources need reachable seeders and enough free storage.</p>' : this.row('TorrServer address', esc(setting('torrentServer') || 'Optional · not configured'), 'torrent-server', '', 'Streams raw torrents to VLC without uploading to Debrid. Requires TorrServer running on your TV or local network.')}
-      <h2>Source search</h2>
-      ${this.row('Internet torrent search', this.toggle(setting('internetTorrents') !== false), 'internet-torrents', '', 'Torrentio searches multiple public torrent indexes. No Debrid login is used for this search.')}
-      ${this.row('Additional source add-on', esc(setting('torrentSourceName') || 'Optional'), 'torrent-source', '', 'Search an additional Stremio-compatible provider alongside internet torrents.')}
-      ${this.row('Preferred quality', (setting('torrentQuality') || 1080) + 'p', 'torrent-quality', '', 'Direct video links first, then preferred quality and seed count.')}
-      <div class="st-note"><p>Your Debrid API keys are not sent to Torrentio. Cached-only filters from an additional add-on do not restrict internet search. Green Ready badges require a matching ready torrent in your account. Availability cannot always be checked across the entire provider cache. ${N.hasLocalTorrentEngine ? "Raw torrents stream on this device;" : "External magnets use TorrServer or a torrent app;"} they are never uploaded automatically.</p><p>Torrent browsing opens without a PIN.</p></div>`;
+      <div class="st-note"><p>Your API keys stay on this TV and are only sent to the provider.</p></div>`;
   }
 
   subs() {
@@ -276,12 +270,6 @@ export class SettingsScreen {
   }
 
   async act(a, arg, btn) {
-    if (a === 'torrent-server') {
-      const v=await form({title:'External torrent streaming',note:'Run TorrServer on this TV or your network, then enter its address, for example http://192.168.1.10:8090. Lumen uses it to give VLC a video URL without a Debrid upload. Leave blank to use installed torrent apps.',fields:[{name:'url',label:'TorrServer address',value:setting('torrentServer')||''}],submit:'Save'});
-      if(v) { try { const {torrentServerBase}=await import('../torrents.js'); setting('torrentServer',v.url.trim()?torrentServerBase(v.url):''); toast('Torrent playback setting saved'); } catch(e) { toast(e.message,'err'); } }
-      if(this.view.isConnected) this.repaint(btn); return;
-    }
-    if (a === 'internet-torrents') { setting('internetTorrents', setting('internetTorrents') === false); this.repaint(btn); return; }
     if (a === 'debrid-key') {
       const existing = accounts()[arg]?.key;
       let action = 'replace';
@@ -305,24 +293,6 @@ export class SettingsScreen {
       const id = await sheet({ title: 'Preferred provider', options: list.map((id) => ({ label: PROVIDERS[id], value: id, on: preferredProvider() === id })) });
       if (id) setting('debridPreferred', id);
       this.repaint(btn); return;
-    }
-    if (a === 'torrent-quality') {
-      const q = await sheet({ title: 'Preferred quality', options: [1080, 2160, 720].map((n) => ({ label: n + 'p', value: String(n), on: +(setting('torrentQuality') || 1080) === n })) });
-      if (q) setting('torrentQuality', +q);
-      this.repaint(btn); return;
-    }
-    if (a === 'torrent-source') {
-      let action = 'edit';
-      if (setting('torrentSource')) action = await sheet({ title: 'Source provider', options: [{ label: 'Replace provider', value: 'edit' }, { label: 'Remove provider', value: 'remove' }] });
-      if (action === 'remove') { setting('torrentSource', ''); setting('torrentSourceName', ''); this.repaint(btn); return; }
-      if (!action) { this.repaint(btn); return; }
-      const v = await form({ title: 'Additional source provider', note: 'Optional: this provider is searched alongside internet torrents. Removing it does not switch off internet search.', fields: [{ name: 'url', label: 'Manifest URL', value: setting('torrentSource') ? setting('torrentSource') + '/manifest.json' : '', placeholder: 'https://your-provider/manifest.json', required: true }], submit: 'Connect' });
-      if (v) {
-        toast('Checking the source provider…');
-        try { const p = await validateSource(v.url); setting('torrentSource', p.base); setting('torrentSourceName', p.name); toast('Source provider added'); }
-        catch (e) { toast(e.message, 'err'); }
-      }
-      if (this.view.isConnected) this.repaint(btn); return;
     }
     if (a === 'noop') return;
     if (a === 'update') { installUpdate(); return; }

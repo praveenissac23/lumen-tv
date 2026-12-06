@@ -19,7 +19,7 @@ A light, fast IPTV player for Fire TV, Google TV and Android TV boxes. It plays 
 
 ## Personal Debrid library
 
-Connect AllDebrid under Settings > Debrid and torrents. The Debrid item in the left
+Connect AllDebrid under Settings > Debrid. The Debrid item in the left
 menu automatically imports completed magnets, their playable video files, and
 saved video links. Processing uploads are listed separately. Refresh rechecks the
 account, and the Debrid tab in Search finds your own files and playlists.

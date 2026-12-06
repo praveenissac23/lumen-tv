@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 /** Exercises the actual JS bridge and installed VLC, including Lumen going into the background. */
 @RunWith(AndroidJUnit4::class)
 class VlcHandoffTest {
-    @Test fun actualVlcPlaysDirectAndTrackerDiscoveredTorrentAndSurvivesEmptyActivityResult() {
+    @Test fun actualVlcPlaysDirectVideoWithSubtitleAndLumenPlayerStops() {
         val ins=InstrumentationRegistry.getInstrumentation();val context=ins.targetContext
         context.packageManager.getPackageInfo("org.videolan.vlc",0) // Required test dependency, never silently skipped.
         val act=ins.startActivitySync(Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
@@ -76,73 +76,76 @@ class VlcHandoffTest {
         }
         fun settleVlc(){repeat(6){Thread.sleep(250);dismissVlcTips()};waitFor("VLC did not resume after tutorial",5000){vlcPlaying()}}
         fun screenshot(name:String){ins.uiAutomation.takeScreenshot()?.let{bitmap->File(screenshots,name).outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}}
-        fun chooseVlc(index:Int){
-            assertEquals("true",js("__sourceTest.focus($index);true"))
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            assertEquals("One OK must not open an action menu","true",js("__sourceTest.state().menus===0"))
-        }
-        TorrentVlcFixture(context).use { fixture ->
-            try {
-                val streams="""{"streams":[{"url":${JSONObject.quote(fixture.video)},"name":"1080p direct fixture"},{"infoHash":"${fixture.hash}","fileIdx":0,"name":"720p tracker fixture","sources":[${JSONObject.quote("tracker:"+fixture.tracker)}]}]}"""
-                val bootstrap="""
-                    const actual=window.Native,bodies=new Map();window.__handoffs=[];
-                    window.Native={deviceInfo:()=>actual.deviceInfo(),cacheRead:()=>null,cacheWrite:()=>{},apps:()=>actual.apps(),
-                      http:(id,url)=>setTimeout(()=>{bodies.set(id,${JSONObject.quote(streams)});__nat('http',{id,ok:true});},0),
-                      take:id=>{if(bodies.has(id)){const v=bodies.get(id);bodies.delete(id);return v;}return actual.take(id);},
-                      torrentPrepare:(id,magnet)=>actual.torrentPrepare(id,magnet),torrentStart:(id,hash,file)=>actual.torrentStart(id,hash,file),torrentCancel:()=>actual.torrentCancel(),
-                      openWith:(pkg,url,options)=>{__handoffs.push({pkg,url});return actual.openWith(pkg,url,options);}};
-                """.trimIndent()
-                val bundle=ins.context.assets.open("source-actions-ui.js").bufferedReader().use{it.readText()}
-                ins.runOnMainSync{act.webView.loadDataWithBaseURL("file:///android_asset/web/","<body><script>$bootstrap</script><script>$bundle</script>","text/html","utf-8",null);act.webView.requestFocus()}
-                waitFor("Source fixture failed to load"){js("!!window.__sourceTest && __sourceTest.ready()")=="true"}
-                chooseVlc(0)
-                waitFor("Installed VLC did not play the direct video",30000){dismissVlcTips();vlcPlaying() && fixture.videoRequests.get()>0}
-                settleVlc()
-                Thread.sleep(1400);assertTrue("Direct playback stopped immediately",vlcPlaying());screenshot("vlc-direct-video.png")
-                shell("am force-stop org.videolan.vlc")
-                waitFor("Lumen did not return after VLC"){shell("dumpsys activity activities").lineSequence().any{it.contains("mResumedActivity")&&it.contains("tv.lumen.app")}}
-                val srt=File(context.cacheDir,"subs/fixture.srt").apply {
-                    parentFile?.mkdirs()
-                    writeText("1\n00:00:00,000 --> 00:05:00,000\nLUMEN SUBTITLE HANDOFF TEST\n",Charsets.UTF_8)
-                }
-                val srtUri=FileProvider.getUriForFile(context,"${context.packageName}.files",srt)
-                assertTrue("SRT was not shared by FileProvider",context.contentResolver.openInputStream(srtUri)?.use{it.readBytes().isNotEmpty()}==true)
-                assertEquals("true",js("Native.openWith('org.videolan.vlc',${JSONObject.quote(fixture.video)},JSON.stringify({title:'Subtitle handoff',subtitle:${JSONObject.quote(srtUri.toString())}}))"))
-                waitFor("VLC did not play with the supplied subtitle",30000){dismissVlcTips();vlcPlaying()}
-                settleVlc()
-                Thread.sleep(1600);screenshot("vlc-subtitle-video.png")
-                // The subtitle is checked where it matters: tools/test-android-vlc.sh reads the words off this screenshot.
-                val subtitleLog = shell("logcat -d -s LumenSubtitle:I")
-                assertTrue("Lumen did not hand VLC a subtitle file; $subtitleLog", subtitleLog.contains("handoff file=true"))
-                shell("am force-stop org.videolan.vlc")
-                shell("am start -n tv.lumen.app/.MainActivity")
-                waitFor("Lumen did not reopen after subtitle test"){shell("dumpsys activity activities").lineSequence().any{it.contains("mResumedActivity")&&it.contains("tv.lumen.app")}}
-                ins.runOnMainSync{act.webView.requestFocus()}
-                chooseVlc(1)
-                waitFor("Installed VLC did not play the tracker-discovered torrent",70000){dismissVlcTips();vlcPlaying() && (TorrentRuntime.current?.bytesServed?.get()?:0)>1024}
-                settleVlc()
-                assertTrue("Tracker discovery was bypassed",fixture.trackerRequests.get()>0)
-                // Single-task players can report an empty cancellation as they open.
-                ins.runOnMainSync {
-                    val callback=MainActivity::class.java.getDeclaredMethod("onActivityResult",Int::class.javaPrimitiveType,Int::class.javaPrimitiveType,Intent::class.java)
-                    callback.isAccessible=true
-                    callback.invoke(act,MainActivity.REQ_EXT,Activity.RESULT_CANCELED,Intent(Intent.ACTION_VIEW).putExtra("position",0L).putExtra("title","Echoed request"))
-                    callback.invoke(act,MainActivity.REQ_EXT,Activity.RESULT_CANCELED,null)
-                }
-                Thread.sleep(1400)
-                assertNotNull("Startup cancellation killed the torrent engine",TorrentRuntime.current)
-                assertTrue("VLC stopped while Lumen handled an empty result",vlcPlaying())
-                val handoff=org.json.JSONTokener(js("JSON.stringify(__handoffs[1])")).nextValue() as String
-                val url=JSONObject(handoff).getString("url")
-                val request=URL(url).openConnection() as HttpURLConnection
-                request.setRequestProperty("Range","bytes=0-1023");request.readTimeout=5000
-                try{assertEquals(206,request.responseCode);assertEquals(1024,request.inputStream.use{it.readBytes()}.size)}finally{request.disconnect()}
-                screenshot("vlc-torrent-video.png")
-                File(screenshots,"verified.txt").writeText("Installed VLC direct playback: PASS\nSubtitle handoff screenshot captured for OCR: PASS\nTracker-only peer discovery: PASS\nNative bridge torrent playback while Lumen is backgrounded: PASS\nEmpty and echoed-request activity results keep stream available: PASS\n"+shell("dumpsys media_session"))
-            } finally {
-                File(screenshots,"final-media-session.txt").writeText(shell("dumpsys media_session"));File(screenshots,"final-activities.txt").writeText(shell("dumpsys activity activities"));screenshot("final-state.png");shell("am force-stop org.videolan.vlc");TorrentRuntime.stop(context)
-                ins.runOnMainSync{act.finish()}
+        // A tiny web server on the emulator serves the app's demo clip, as a provider's film link would.
+        val clip=context.assets.open("demo.mp4").use{it.readBytes()}
+        val server=java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"))
+        val requests=java.util.concurrent.atomic.AtomicInteger()
+        Thread{
+            while(!server.isClosed){
+                val sock=try{server.accept()}catch(e:Exception){break}
+                Thread{
+                    sock.use{c->
+                        try{
+                            val reader=c.getInputStream().bufferedReader()
+                            var range:String?=null
+                            while(true){val line=reader.readLine()?:break;if(line.isEmpty())break;if(line.lowercase().startsWith("range:"))range=line.substringAfter(":").trim()}
+                            requests.incrementAndGet()
+                            var from=0;var to=clip.size-1
+                            val m=range?.let{Regex("bytes=(\\d*)-(\\d*)").find(it)}
+                            if(m!=null){if(m.groupValues[1].isNotEmpty())from=m.groupValues[1].toInt();if(m.groupValues[2].isNotEmpty())to=minOf(to,m.groupValues[2].toInt())}
+                            val out=c.getOutputStream()
+                            val status=if(m!=null)"206 Partial Content" else "200 OK"
+                            out.write(("HTTP/1.1 $status\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Length: ${to-from+1}\r\n"+(if(m!=null)"Content-Range: bytes $from-$to/${clip.size}\r\n" else "")+"Connection: close\r\n\r\n").toByteArray())
+                            out.write(clip,from,to-from+1);out.flush()
+                        }catch(e:Exception){}
+                    }
+                }.start()
             }
+        }.start()
+        val video="http://127.0.0.1:${server.localPort}/film.mp4"
+        fun lumenResumed()=shell("dumpsys activity activities").lineSequence().any{it.contains("mResumedActivity")&&it.contains("tv.lumen.app")}
+        fun lumenPlayerState():String { var state="none"; ins.runOnMainSync{ state=act.player.debugState() }; return state }
+        try {
+            waitFor("Lumen did not load"){js("!!window.Native")=="true"}
+            // Lumen's own player is busy with a film when VLC is asked to play another one
+            ins.runOnMainSync{act.player.play("asset:///demo.mp4",JSONObject().put("live",false))}
+            waitFor("Lumen's own player did not start"){lumenPlayerState().contains("playWhenReady=true")}
+            assertEquals("true",js("Native.openWith('org.videolan.vlc',${JSONObject.quote(video)},JSON.stringify({title:'Direct film',mode:'play'}))"))
+            waitFor("Installed VLC did not play the direct video",30000){dismissVlcTips();vlcPlaying() && requests.get()>0}
+            settleVlc()
+            Thread.sleep(1400);assertTrue("Direct playback stopped immediately",vlcPlaying());screenshot("vlc-direct-video.png")
+            shell("am force-stop org.videolan.vlc")
+            shell("am start -n tv.lumen.app/.MainActivity")
+            waitFor("Lumen did not return after VLC"){lumenResumed()}
+            Thread.sleep(1500)
+            // the bug this guards against: the earlier film carrying on underneath once Lumen is back
+            val after=lumenPlayerState()
+            assertTrue("Lumen's own player kept the earlier film ($after)", after=="none" || (after.contains("state=1") && after.contains("playWhenReady=false")))
+            val srt=File(context.cacheDir,"subs/fixture.srt").apply {
+                parentFile?.mkdirs()
+                writeText("1\n00:00:00,000 --> 00:05:00,000\nLUMEN SUBTITLE HANDOFF TEST\n",Charsets.UTF_8)
+            }
+            val srtUri=FileProvider.getUriForFile(context,"${context.packageName}.files",srt)
+            assertTrue("SRT was not shared by FileProvider",context.contentResolver.openInputStream(srtUri)?.use{it.readBytes().isNotEmpty()}==true)
+            assertEquals("true",js("Native.openWith('org.videolan.vlc',${JSONObject.quote(video)},JSON.stringify({title:'Subtitle handoff',subtitle:${JSONObject.quote(srtUri.toString())}}))"))
+            waitFor("VLC did not play with the supplied subtitle",30000){dismissVlcTips();vlcPlaying()}
+            settleVlc()
+            Thread.sleep(1600);screenshot("vlc-subtitle-video.png")
+            val subtitleLog = shell("logcat -d -s LumenSubtitle:I")
+            assertTrue("Lumen did not hand VLC a subtitle file; $subtitleLog", subtitleLog.contains("handoff file=true"))
+            // Single-task players can report an empty cancellation as they open: Lumen must cope.
+            ins.runOnMainSync {
+                val callback=MainActivity::class.java.getDeclaredMethod("onActivityResult",Int::class.javaPrimitiveType,Int::class.javaPrimitiveType,Intent::class.java)
+                callback.isAccessible=true
+                callback.invoke(act,MainActivity.REQ_EXT,Activity.RESULT_CANCELED,null)
+            }
+            Thread.sleep(800)
+            assertTrue("VLC stopped while Lumen handled an empty result",vlcPlaying())
+            File(screenshots,"verified.txt").writeText("Installed VLC direct playback: PASS\nLumen's own player stopped when VLC took over: PASS\nSubtitle handoff: PASS\n"+shell("dumpsys media_session"))
+        } finally {
+            File(screenshots,"final-media-session.txt").writeText(shell("dumpsys media_session"));File(screenshots,"final-activities.txt").writeText(shell("dumpsys activity activities"));screenshot("final-state.png");shell("am force-stop org.videolan.vlc")
+            try{server.close()}catch(e:Exception){}
+            ins.runOnMainSync{act.finish()}
         }
     }
 }

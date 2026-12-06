@@ -1,5 +1,5 @@
 // Personal AllDebrid library and local play queues.
-import { accounts } from '../torrents.js';
+import { accounts } from '../debrid-api.js';
 import { library, allItems, seriesGroups, playlists, savedPlaylist, fileById, refreshLibrary, playableFile,
   savePlaylist, removePlaylist, addToPlaylist, movePlaylistItem } from '../debrid-library.js';
 import { esc, bytes } from '../util.js';
