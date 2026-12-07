@@ -330,6 +330,8 @@ class NativeBridge(private val act: MainActivity) {
             val resolver = act.contentResolver
             val downloads = android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
             runCatching { resolver.delete(downloads, "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME}=?", arrayOf(name)) }
+            // copies made for VLC earlier than a week ago are removed from Download/Lumen
+            runCatching { resolver.delete(downloads, "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} LIKE 'Lumen-%' AND ${android.provider.MediaStore.MediaColumns.DATE_ADDED} < ?", arrayOf(((System.currentTimeMillis() / 1000) - 7 * 86400).toString())) }
             val row = resolver.insert(downloads, android.content.ContentValues().apply {
                 put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name); put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/x-subrip"); put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/Lumen")
             }) ?: error("No place for the subtitle")
@@ -663,6 +665,15 @@ class NativeBridge(private val act: MainActivity) {
         return File(File(act.filesDir, "subtitles"), "$digest.srt")
     }
 
+    /** Saved subtitles never pile up: a month old goes, and only the newest 40 are kept. */
+    private fun pruneSubtitles() {
+        try {
+            val files = File(act.filesDir, "subtitles").listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: return
+            val now = System.currentTimeMillis()
+            files.forEachIndexed { i, f -> if (i >= 40 || now - f.lastModified() > 30 * 86400000L) f.delete() }
+        } catch (e: Exception) { }
+    }
+
     @JavascriptInterface
     fun cachedSubtitle(key: String): String {
         val f = savedSubtitleFile(key) ?: return ""
@@ -680,6 +691,7 @@ class NativeBridge(private val act: MainActivity) {
             val temp = File(f.parentFile, f.name + ".tmp")
             temp.writeText(content, Charsets.UTF_8)
             if (!temp.renameTo(f)) { temp.copyTo(f, overwrite = true); temp.delete() }
+            pruneSubtitles()
             FileProvider.getUriForFile(act, "${act.packageName}.files", f).toString()
         } catch (e: Exception) { "" }
     }
@@ -695,6 +707,7 @@ class NativeBridge(private val act: MainActivity) {
                     return@execute
                 }
                 require(url.startsWith("https://")) { "Invalid subtitle link" }
+                pruneSubtitles()
                 val permanent = if (key.isNotEmpty()) savedSubtitleFile(key) else null
                 val dir = (permanent?.parentFile ?: File(act.cacheDir, "subs")).apply { mkdirs() }
                 val ext = Regex("\\.(srt|vtt)(\\?|$)", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1)?.lowercase() ?: "srt"

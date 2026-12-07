@@ -393,7 +393,7 @@ export async function autoSubs(item, notify, prefetched = null, stillCurrent = (
   const t = N.tracks();
   const embedded = t.text.find((x) => langs.includes((x.lang || '').slice(0, 2)));
   if (embedded) { N.selectTrack('text', embedded.id); notify && notify(`Subtitles: ${langName(embedded.lang.slice(0, 2))}`); return; }
-  if (!item.lang && !setting('subAuto')) return;
+  if (!item.lang) return;   // nothing is downloaded unless English or Malayalam was pressed for this title
   // the first preferred language, from the saved copy, SubtitleCat (ready or translated here) or SubDL
   const first = langs[0] || 'en';
   let step = -1;
@@ -430,7 +430,7 @@ export function setSubtitleLanguage(lang) {
 export function titleSubLang(key) { const m = S.subChoice || {}; return key && key in m ? m[key] : undefined; }
 export function setTitleSubLang(key, lang) {
   const m = { ...(S.subChoice || {}) };
-  if (lang === subtitleLanguage()) delete m[key]; else m[key] = lang;
+  m[key] = lang;   // only what was actually pressed for this title is remembered
   const keys = Object.keys(m);
   if (keys.length > 400) for (const k of keys.slice(0, keys.length - 300)) delete m[k];
   set('subChoice', m);

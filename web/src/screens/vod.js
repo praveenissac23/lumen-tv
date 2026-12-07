@@ -8,7 +8,7 @@ import { playVod } from '../player.js';
 import { langCatEntries } from '../languages.js';
 import { itemActions, download } from '../actions.js';
 import { playTrailer, trailerCandidates } from '../trailer.js';
-import { subtitleLanguage, langName, findSubtitle, titleSubLang, setTitleSubLang, subtitleFailure } from '../subs.js';
+import { langName, findSubtitle, titleSubLang, setTitleSubLang, subtitleFailure, cachedSubtitle } from '../subs.js';
 
 const SORTS = [['added', 'Recently added'], ['name', 'A to Z'], ['rating', 'Top rated'], ['year', 'Newest']];
 
@@ -171,9 +171,9 @@ export class DetailScreen {
       const b = e.target.closest('[data-sub]');
       if (!b) return;
       setTitleSubLang(this.subKey(), b.dataset.sub);
-      this.checkSubs();
+      this.checkSubs(true);
     });
-    this.checkSubs();
+    this.checkSubs(false);
   }
 
   fill(i) {
@@ -236,24 +236,34 @@ export class DetailScreen {
 
   // ---------- subtitles for this title: pick a language, see whether it is ready ----------
   subKey() { return this.kind + ':' + this.item.id; }
-  subLang() { const c = titleSubLang(this.subKey()); return c !== undefined ? c : subtitleLanguage(); }
+  // Subtitles are only fetched for a film or series after English or Malayalam is pressed on it.
+  subLang() { return titleSubLang(this.subKey()) || ''; }
   // what Play will start: the film, or the next episode of the series
   subQuery() {
     if (this.kind === 'movie') return { title: this.item.name, year: this.item.year, durSecs: this.durSecs || 0 };
     const n = this.nextEpisode();
     return n ? { title: this.item.name, season: +n.season, episode: n.ep.num, durSecs: 0 } : null;
   }
-  checkSubs() {
+  // pressed = English/Malayalam was just pressed: download now. Otherwise only show what is
+  // already on the TV, without fetching anything.
+  checkSubs(pressed = false) {
+    if (pressed) this.subPending = true;      // pressed before the details arrived: fetched once they do
     const lang = this.subLang();
     const row = this.view.querySelector('.dt-subs'), st = this.view.querySelector('#dt-subs-status');
     if (!row) return;
     for (const b of row.querySelectorAll('[data-sub]')) b.classList.toggle('on', b.dataset.sub === lang);
     const token = this.subToken = {};
     const say = (cls, text) => { if (this.subToken === token && !this.dead) { st.className = 'dt-subs-status ' + cls; st.textContent = text; } };
-    if (!lang) { say('', 'Plays without subtitles'); return; }
+    if (!lang) { this.subPending = false; say('', 'Plays without subtitles'); return; }
     const q = this.subQuery();
     if (!q || (this.kind === 'movie' && this.durSecs === undefined)) { say('busy', 'Checking…'); return; }   // asked again once details load
     const what = this.kind === 'series' ? ` for S${q.season} E${q.episode}` : '';
+    const fetchNow = this.subPending; this.subPending = false;
+    if (!fetchNow) {
+      if (cachedSubtitle(q, lang)) say('ok', `\u2713 ${langName(lang)} subtitles ready${what}. Press Play.`);
+      else say('', `${langName(lang)} chosen. Downloads when you press Play, or press ${langName(lang)} to get it now.`);
+      return;
+    }
     say('busy', `Looking for ${langName(lang)} subtitles${what}…`);
     findSubtitle(q, lang, { onProgress: (pct) => say('busy', pct < 100 ? `Translating to ${langName(lang)}… ${pct}%` : 'Saving…') })
       .then((f) => {

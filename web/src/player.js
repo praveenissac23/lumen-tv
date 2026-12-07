@@ -56,7 +56,7 @@ N.on('player', (d) => {
       P.subsTried = true;
       const it = P.item;
       const prefetched = P.subsPromise;
-      setTimeout(() => { if (P.item === it) autoSubs({ ...subItem(it), durSecs: it.durSecs || (P.dur > 0 ? Math.round(P.dur / 1000) : 0), lang: it.subLang }, (m) => toast(m), prefetched,
+      setTimeout(() => { if (P.item === it) autoSubs({ ...subItem(it), durSecs: it.durSecs || (P.dur > 0 ? Math.round(P.dur / 1000) : 0), lang: it.subLang || '' }, (m) => toast(m), prefetched,
         () => P.mode === 'vod' && P.item === it); }, 1200);
     }
   }
@@ -196,7 +196,7 @@ const SUB_WAIT = 8000;        // searching
 const SUB_WAIT_WORK = 25000;  // ...extended each time a translation reports progress
 let handingOver = false, skipWait = null;
 async function subtitleFor(item) {
-  const lang = item.subLang != null ? item.subLang : subtitleLanguage();
+  const lang = item.subLang || '';
   if (!lang) return '';
   let deadline = Date.now() + SUB_WAIT, shown = -1, state = 'wait', found = null;
   const job = findSubtitle(subItem(item), lang, { onProgress: (pct) => {
@@ -251,7 +251,7 @@ export function playVod(item, resumeKey, onExit, queue, { forceBuiltIn = false, 
   // the subtitle language for this title: chosen on its page, else the default from Settings
   if (item.subLang == null && /^(movie|ep):/.test(resumeKey || '') && !item.torrentItem) {
     const chosen = titleSubLang(resumeKey.startsWith('movie:') ? resumeKey : item.seriesId ? 'series:' + item.seriesId : '');
-    item = { ...item, subLang: chosen !== undefined ? chosen : subtitleLanguage() };
+    item = { ...item, subLang: chosen || '' };   // only a language pressed for this film/series
   }
   const section = item.kind === 'episode' || (resumeKey && resumeKey.startsWith('ep:')) ? 'series' : 'movie';
   const saved = resumeKey && progressOf(resumeKey);
@@ -260,7 +260,7 @@ export function playVod(item, resumeKey, onExit, queue, { forceBuiltIn = false, 
     sub: item.sub || '', poster: item.poster, url: item.url, ext: item.ext,
     ...(item.torrentItem ? { torrentItem: item.torrentItem, torrentEpisode: item.torrentEpisode } : {}) });
   // films and episodes from the playlist take their subtitle along to whichever player opens them
-  const wantsSub = !item.torrentItem && /^(movie|ep):/.test(resumeKey || '') && (item.subLang != null ? item.subLang : subtitleLanguage());
+  const wantsSub = !item.torrentItem && /^(movie|ep):/.test(resumeKey || '') && (item.subLang || '');
   if (playerPkg && !P.mode) {
     if (handingOver) { skipWait && skipWait(); return; }
     const open = (sub) => {
@@ -278,7 +278,7 @@ export function playVod(item, resumeKey, onExit, queue, { forceBuiltIn = false, 
   }
   if (!forceBuiltIn && !playerPkg && !P.mode && defaultPlayerApp(section)) {
     if (handingOver) { skipWait && skipWait(); return; }
-    const lang = item.subLang != null ? item.subLang : subtitleLanguage();
+    const lang = item.subLang || '';
     const go = (subtitle) => {
       if (viaDefaultPlayer(section, urlOr(item.url), title, saved ? saved.pos : 0, subtitle)) {
         P.ext = { item, resumeKey, startedAt: Date.now() };   // VLC / MX report the position back when they close
