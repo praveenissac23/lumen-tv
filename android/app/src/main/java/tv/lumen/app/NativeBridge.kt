@@ -356,7 +356,7 @@ class NativeBridge(private val act: MainActivity) {
         val pos = o.optLong("position", 0)
         // Another player takes over: Lumen's own player stops for good (not just pauses), so it
         // can never start up again underneath, in the background, when Lumen comes back.
-        if (!download && !magnet) act.runOnUiThread { act.player.stop() }
+        if (!download && !magnet) { act.player.handedOff = true; act.runOnUiThread { act.player.stop() } }
         val uri = Uri.parse(url)
         val subtitleUri = o.optString("subtitle").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             ?.takeIf { it.scheme == "content" && it.authority == "${act.packageName}.files" }

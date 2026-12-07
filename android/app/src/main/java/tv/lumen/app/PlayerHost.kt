@@ -321,13 +321,17 @@ class PlayerHost(
 
     fun onStop() {
         val p = player ?: return
-        wasPlaying = lastUrl != null
+        wasPlaying = lastUrl != null && !handedOff
         p.playWhenReady = false
     }
+
+    /** Set the moment a video is handed to another player app: nothing of Lumen's resumes after it. */
+    @Volatile var handedOff = false
 
     fun onStart() {
         val p = player ?: return
         val url = lastUrl
+        if (handedOff) { handedOff = false; wasPlaying = false; p.playWhenReady = false; p.stop(); p.clearMediaItems(); lastUrl = null; return }
         if (wasPlaying && url != null) {
             // Live streams restart at the live edge; films carry on where they were.
             if (lastLive) { p.seekToDefaultPosition(); p.prepare() }
