@@ -231,6 +231,8 @@ function recoverFocus() {
 }
 
 export function sendKey(name) { return dispatch(name, null); }
+// for the automated navigation checks
+if (typeof window !== 'undefined') window.__nav = { focus: (e) => focus(e), send: (n) => dispatch(n, null) };
 
 // ---------- focus ----------
 export function focus(elm, { noScroll = false } = {}) {

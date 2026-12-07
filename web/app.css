@@ -881,3 +881,16 @@ html.touch .scrubbar { height: 14px; }
 @keyframes tskip { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 html.touch .scrub { position: relative; }
 html.touch .osd-jump { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 14px; }
+
+/* ---------- 2.0: rendering that stays light on a TV ----------
+   Moving focus only animates transform (done by the graphics chip); shadows and colours change
+   instantly instead of being repainted on every frame. Nothing animates forever except where
+   it's composited. */
+.row-pad { display: block; flex: none; height: 1px; }
+.row-pad[hidden] { display: none; }
+.f, .tile, body.lite .tile, body.lite .poster-tile, .chip, .btn, .key, .rail-item, .sr-tab { transition: transform .16s cubic-bezier(.2, .8, .2, 1); }
+.bb-live-dot { animation: none; box-shadow: none; position: relative; }
+.bb-live-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--live); animation: livePulse2 1.8s ease-out infinite; will-change: transform, opacity; }
+@keyframes livePulse2 { 0% { transform: scale(1); opacity: .7; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
+.upd-chip i { animation: updPulse2 1s infinite alternate; }
+@keyframes updPulse2 { from { opacity: .35; } to { opacity: 1; } }

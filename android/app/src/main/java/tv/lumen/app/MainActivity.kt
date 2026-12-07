@@ -218,7 +218,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onStart() { super.onStart(); player.onStart(); web.onResume() }
+    override fun onStart() { super.onStart(); player.onStart(); web.onResume(); emit("lifecycle", JSONObject().put("state", "start")) }
     override fun onResume() { super.onResume(); updater.onResume { e, d -> emit(e, d) } }
     override fun onStop() { player.onStop(); web.onPause(); emit("lifecycle", JSONObject().put("state", "stop")); super.onStop() }
 

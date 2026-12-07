@@ -113,8 +113,17 @@ export function demoCatalog() {
     gh.q = '1080p';
     movie.push({ ...gh, id: 'f900', q: '4K HDR', ext: 'mkv', added: 0 }, { ...gh, id: 'f901', q: '1080p HEVC', ext: 'mkv', added: 0 }, { ...gh, id: 'f902', q: '720p', added: 0 });
   }
+  const LIVE_CATS = cats.live.length, NUM_LIVE = live.length, NUM_FILMS = movie.length, NUM_SERIES = series.length;
   cats.movie = [...mcats.values()];
   cats.series = [...scats.values()];
+  // Tests can ask for a provider-sized catalogue (thousands of items) to measure speed.
+  const k = (typeof window !== 'undefined' && +window.__demoScale) || 1;
+  for (let r = 1; r < k; r++) {
+    for (const c of [...cats.live].slice(0, LIVE_CATS)) cats.live.push({ id: c.id + 'x' + r, name: c.name + ' ' + (r + 1) });
+    live.push(...live.slice(0, NUM_LIVE).map((ch) => ({ ...ch, id: ch.id + 'x' + r, num: ch.num + r * NUM_LIVE, name: ch.name + ' ' + (r + 1), cat: ch.cat + 'x' + r, epg: '' })));
+    movie.push(...movie.slice(0, NUM_FILMS).map((m) => ({ ...m, id: m.id + 'x' + r, name: m.name + ' ' + (r + 1), added: m.added - r * 1000 })));
+    series.push(...series.slice(0, NUM_SERIES).map((m) => ({ ...m, id: m.id + 'x' + r, name: m.name + ' ' + (r + 1) })));
+  }
   return { live, movie, series, cats, info: { status: 'Demo' }, updatedAt: Date.now() };
 }
 

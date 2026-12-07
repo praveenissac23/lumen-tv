@@ -337,6 +337,7 @@ export function exit() {
   if (P.layer) { popLayer(P.layer); P.layer = null; }
   const cb = P.onExit; const ch = P.ch;
   P.mode = null; P.onExit = null;
+  document.dispatchEvent(new CustomEvent('player-closed'));
   cb && cb(ch);
 }
 

@@ -13,7 +13,11 @@ import { movieUrl, episodeUrl, seriesInfo } from '../data.js';
 
 import { ytPageUrl, trailerCandidates } from '../trailer.js';
 
-const CHUNK = 30;   // tiles added to a row at a time
+// Rows can hold thousands of titles, but only a window of tiles around the focused one exists at a
+// time (tiles are added ahead and dropped behind as you move), so Home costs the same however far
+// you scroll. A spacer keeps every tile at its true position.
+const WIN = 14;     // tiles kept on each side of the focused one
+const EDGE = 6;     // re-window when focus comes this close to either end of what's there
 
 // Trailer candidates for a film or series (provider link, else YouTube search; see trailer.js).
 function trailerOf(kind, id, it) {
@@ -106,6 +110,34 @@ export class HomeScreen {
     return rows;
   }
 
+  tilesHtml(r, a, b) {
+    let h = '';
+    for (let i = a; i < b; i++) h += this.tile(r.kind, r.items[i], i).replace('<button ', `<button data-ri="${i}" `);
+    return h;
+  }
+
+  // Keep a window of tiles around index idx in this row (see WIN above).
+  windowRow(rowEl, idx) {
+    const r = this.rowData[+rowEl.dataset.row];
+    if (!r) return;
+    const n = r.items.length;
+    if (!((idx - r.from < EDGE && r.from > 0) || (r.to - idx <= EDGE && r.to < n))) return;
+    const track = rowEl.querySelector('.row-track'), pad = track.firstElementChild;
+    if (!r.step) {
+      const a = track.querySelector('[data-ri]'), b = a && a.nextElementSibling;
+      if (!a || !b) return;
+      r.step = b.offsetLeft - a.offsetLeft; r.gap = r.step - a.offsetWidth;
+    }
+    const from = Math.max(0, idx - WIN), to = Math.min(n, idx + WIN + 1);
+    for (const t of [...track.querySelectorAll('[data-ri]')]) { const i = +t.dataset.ri; if ((i < from || i >= to) && t !== document.activeElement) t.remove(); }
+    if (from < r.from) pad.insertAdjacentHTML('afterend', this.tilesHtml(r, from, Math.min(r.from, to)));
+    if (to > r.to) track.insertAdjacentHTML('beforeend', this.tilesHtml(r, Math.max(r.to, from), to));
+    r.from = from; r.to = to;
+    pad.hidden = from === 0;
+    pad.style.width = from ? (from * r.step - r.gap) + 'px' : '';
+    patchNowSlots(rowEl);
+  }
+
   tile(kind, it, i) {
     if (kind === 'live') {
       return `<button class="f tile ch-tile" data-k="live" data-id="${esc(it.id)}">
@@ -174,9 +206,7 @@ export class HomeScreen {
         </section>` : ''}
         ${this.rowData.map((r, ri) => `<section class="row row-${r.kind}" data-row="${ri}">
           <h2>${esc(r.title)}${r.pinned ? icon('pin', 'pinmark') : ''}<small>${r.items.length > 12 ? r.items.length.toLocaleString() : ''}</small><span class="row-hint" hidden>${icon('back')}Back: start of row, then menu</span></h2>
-          <div class="row-clip" data-scroll="x" data-pad="40" data-anchor="start"><div class="row-track" data-group="row${ri}">
-            ${r.items.slice(0, (r.shown = Math.min(r.items.length, CHUNK))).map((it, i) => this.tile(r.kind, it, i)).join('')}
-          </div></div></section>`).join('')}
+          <div class="row-clip" data-scroll="x" data-pad="40" data-anchor="start"><div class="row-track" data-group="row${ri}"><i class="row-pad" hidden></i>${this.tilesHtml(r, (r.from = 0), (r.to = Math.min(r.items.length, 2 * WIN + 2)))}</div></div></section>`).join('')}
         ${!this.rowData.length ? `<section class="empty"><h2>Add a playlist to get started</h2><p>Open Settings and add your Xtream login or M3U link.</p></section>` : ''}
       </div></div>`;
   }
@@ -224,12 +254,12 @@ export class HomeScreen {
       const rowEl = tile && tile.closest('[data-row]');
       if (rowEl && tile.dataset.k !== 'more') {
         const r = this.rowData[+rowEl.dataset.row];
-        const idx = [...tile.parentElement.children].indexOf(tile);
+        const idx = +tile.dataset.ri || 0;
         // once you're a few tiles in, show how to get back
         const hint = rowEl.querySelector('.row-hint');
         if (hint) hint.hidden = idx < 5;
         for (const h of v.querySelectorAll('.row-hint')) if (h !== hint) h.hidden = true;
-        if (r && r.shown < r.items.length && idx >= r.shown - 16) this.growRow(rowEl);   // load well ahead, so the row never seems to end
+        if (r) this.windowRow(rowEl, idx);
       }
       if (this.layout === 'billboard') this.bbFocus(tile, rowEl);
       // clicking with the mouse shouldn't move the page
@@ -259,7 +289,8 @@ export class HomeScreen {
       if (e.detail.axis === 'x') {
         const rowEl = e.target.closest('[data-row]');
         const track = e.target.firstElementChild;
-        if (rowEl && track && -e.detail.off + e.target.clientWidth > track.scrollWidth - 900) this.growRow(rowEl);
+        const r = rowEl && this.rowData[+rowEl.dataset.row];
+        if (r && r.step) this.windowRow(rowEl, Math.round((-e.detail.off + e.target.clientWidth / 2) / r.step));
         return;
       }
       clearTimeout(this.previewTimer);
@@ -530,19 +561,6 @@ export class HomeScreen {
     if (f && f.contentWindow) f.contentWindow.postMessage({ cmd: 'stop' }, '*');
   }
 
-  // Add the next tiles to an endless row.
-  growRow(rowEl) {
-    const r = this.rowData[+rowEl.dataset.row];
-    if (!r || r.shown >= r.items.length) return;
-    const track = rowEl.querySelector('.row-track');
-    const from = r.shown, to = Math.min(r.items.length, from + CHUNK);
-    r.shown = to;
-    const html = r.items.slice(from, to).map((it, k) => this.tile(r.kind, it, from + k)).join('');
-    const more = track.querySelector('.more-tile');
-    if (more) more.insertAdjacentHTML('beforebegin', html); else track.insertAdjacentHTML('beforeend', html);
-    patchNowSlots(rowEl);
-  }
-
   startPreview() {
     const box = this.view.querySelector('#hero-video');
     if (!box || !this.hero || needsPin('live', this.hero.cat)) return;
@@ -577,6 +595,23 @@ export class HomeScreen {
   }
 
   onKey(k, e) {
+    // Back in a row scrolled along: straight to the row's first tile (it may not be built yet)
+    if (k === 'back') {
+      const t = document.activeElement && document.activeElement.closest('.tile[data-ri]');
+      if (!t || +t.dataset.ri === 0) return false;
+      const rowEl = t.closest('[data-row]');
+      const r = this.rowData[+rowEl.dataset.row];
+      const track = rowEl.querySelector('.row-track');
+      if (r.from > 0) {
+        for (const x of [...track.querySelectorAll('[data-ri]')]) x.remove();
+        track.insertAdjacentHTML('beforeend', this.tilesHtml(r, 0, Math.min(r.items.length, 2 * WIN + 2)));
+        r.from = 0; r.to = Math.min(r.items.length, 2 * WIN + 2);
+        const pad = track.firstElementChild; pad.hidden = true; pad.style.width = '';
+      }
+      const first = track.querySelector('[data-ri="0"]');
+      if (first) { focus(first); return true; }
+      return false;
+    }
     if (k !== 'hold') return false;   // ≡ Menu stays search everywhere; hold OK opens a tile's options
     const t = document.activeElement && document.activeElement.closest('.tile');
     if (!t || t.dataset.k === 'more') return false;
@@ -598,6 +633,24 @@ export class HomeScreen {
 
   focus() {
     const r = this.params.restore;
+    if (r && r.row != null) {
+      const rowEl = this.view.querySelector(`[data-row="${r.row}"]`);
+      if (rowEl) {
+        const row = this.rowData[+r.row];
+        if (row && r.ri >= row.to) {   // further along than the first window: build the window there first
+          const track = rowEl.querySelector('.row-track');
+          for (const t of [...track.querySelectorAll('[data-ri]')]) t.remove();
+          row.from = row.to = Math.min(r.ri, row.items.length);
+          const a = Math.max(0, r.ri - WIN), b = Math.min(row.items.length, r.ri + WIN + 1);
+          track.insertAdjacentHTML('beforeend', this.tilesHtml(row, a, b)); row.from = a; row.to = b;
+          const t0 = track.querySelector('[data-ri]'), t1 = t0 && t0.nextElementSibling;
+          if (t0 && t1) { row.step = t1.offsetLeft - t0.offsetLeft; row.gap = row.step - t0.offsetWidth; }
+          const pad = track.firstElementChild; pad.hidden = !a; pad.style.width = a && row.step ? (a * row.step - row.gap) + 'px' : '';
+        }
+        const t = rowEl.querySelector(`[data-ri="${r.ri}"]`);
+        if (t) { focus(t); return; }
+      }
+    }
     if (r && r.sel) {
       const t = this.view.querySelector(r.sel);
       if (t) { focus(t); return; }
@@ -610,10 +663,7 @@ export class HomeScreen {
     if (!a || !this.view.contains(a)) return null;
     if (a.id) return { sel: '#' + a.id };
     const row = a.closest('[data-row]');
-    if (row) {
-      const i = [...row.querySelectorAll('.tile')].indexOf(a);
-      return { sel: `[data-row="${row.dataset.row}"] .tile:nth-child(${i + 1})` };
-    }
+    if (row && a.dataset.ri != null) return { row: row.dataset.row, ri: +a.dataset.ri };
     return null;
   }
 

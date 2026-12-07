@@ -342,13 +342,20 @@ function reloadHomeWhenIdle() {
   reload();
 }
 
+// Boxes that stay switched on for days (Minix and the like) never "open" the app again, often sit in
+// the player all night, and may sleep with timers stopped. So the check also runs whenever the app
+// comes back, when the player closes, and every 30 minutes; a refresh that hangs is given up after
+// 20 minutes instead of blocking every later one.
+let refreshStarted = 0;
 function autoRefresh() {
   const pl = S.playlists.find((p) => p.id === S.active);
-  if (!pl || refreshing || player.mode) return;
+  if (refreshing && Date.now() - refreshStarted > 20 * 60 * 1000) refreshing = false;
+  if (!pl || refreshing) return;
+  if (player.mode) { clearTimeout(autoRefresh.t); autoRefresh.t = setTimeout(autoRefresh, 10 * 60 * 1000); return; }   // after the film / channel
   const daily = setting('lastDailyRefresh') !== today();
   const parts = [...new Set([...(daily ? autoParts() : []), ...dueParts()])];
   if (!parts.length) { refreshEpg(pl).then((n) => { if (n && current && ['live', 'guide'].includes(current.name) && !player.mode) reload(); }).catch(() => {}); return; }
-  refreshing = true;
+  refreshing = true; refreshStarted = Date.now();
   bar.start(daily ? [...parts, 'epg'] : parts);
   refresh((part, kind) => {
     if (part === 'live') bar.set('live', 'ok');
@@ -369,6 +376,8 @@ function autoRefresh() {
 setInterval(autoRefresh, 30 * 60 * 1000);
 // coming back to the app (it may have stayed open overnight)
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(autoRefresh, 1500); });
+N.on('lifecycle', (d) => { if (d && d.state === 'start') setTimeout(autoRefresh, 2500); });
+document.addEventListener('player-closed', () => setTimeout(autoRefresh, 3000));
 
 function boot() {
   const t0 = performance.now();

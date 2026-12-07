@@ -17,7 +17,7 @@ android {
         // GitHub sets BUILD_NUMBER to the build count, so every build is a newer version.
         val build = (System.getenv("BUILD_NUMBER") ?: "1").toInt()
         versionCode = build
-        versionName = "1.$build"
+        versionName = "2.0.$build"
     }
 
     // A fixed signing key lets each new build install over the previous one.
