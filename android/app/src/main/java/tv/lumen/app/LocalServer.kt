@@ -19,9 +19,10 @@ import kotlin.concurrent.thread
  * and paste playlist logins, subtitle keys and wallpaper links into the TV.
  * Every form carries a 4-digit code shown on the TV, so other devices on the network can't send.
  */
-class LocalServer(private val onMessage: (JSONObject) -> Unit) {
+class LocalServer(prefs: android.content.SharedPreferences, private val onMessage: (JSONObject) -> Unit) {
     val port = 8899
-    val pin = (1000..9999).random().toString()
+    // The same code for good, so a phone paired once keeps working after the app or TV restarts.
+    val pin: String = prefs.getString("pin", null) ?: (1000..9999).random().toString().also { prefs.edit().putString("pin", it).apply() }
     @Volatile private var server: ServerSocket? = null
 
     private val subtitleFiles = ConcurrentHashMap<String, Pair<File, Long>>()
@@ -96,6 +97,22 @@ class LocalServer(private val onMessage: (JSONObject) -> Unit) {
                 out.flush()
                 return
             }
+            val query = parts.getOrNull(1).orEmpty().substringAfter('?', "")
+            val qp = parseForm(query)
+            // The phone's voice page: a big search box for the phone keyboard's microphone.
+            if (path == "/voice" && method == "GET") {
+                if (qp["pin"] == pin) onMessage(JSONObject().put("type", "hello"))
+                send(c, "text/html; charset=utf-8", voicePage(if (qp["pin"] == pin) pin else ""))
+                return
+            }
+            // Sent from the voice page without leaving it: answers with a short text.
+            if (path == "/send" && method == "POST" && length in 1..65536) {
+                val buf = ByteArray(length)
+                var n = 0
+                while (n < length) { val r = input.read(buf, n, length - n); if (r < 0) break; n += r }
+                send(c, "text/plain; charset=utf-8", submit(parseForm(String(buf, 0, n, Charsets.UTF_8))))
+                return
+            }
             var msg = ""
             if (method == "POST" && length in 1..65536) {
                 val buf = ByteArray(length)
@@ -110,6 +127,49 @@ class LocalServer(private val onMessage: (JSONObject) -> Unit) {
             out.flush()
         }
     }
+
+    private fun send(c: Socket, type: String, text: String) {
+        val body = text.toByteArray(Charsets.UTF_8)
+        val out = c.getOutputStream()
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
+        out.write(body); out.flush()
+    }
+
+    /** Voice search from the phone: tap the microphone on the phone keyboard, speak, and Lumen searches on the TV. */
+    private fun voicePage(knownPin: String): String = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>Lumen voice search</title>
+<meta name="theme-color" content="#12161b"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;font:17px/1.4 system-ui,sans-serif;background:#12161b;color:#ece7dd}
+main{max-width:560px;margin:0 auto;padding:22px 16px 40px}h1{font-size:22px;margin:4px 0 2px}p{color:#b9b5ad;margin:4px 0 14px}
+form{display:flex;gap:8px}input{flex:1;min-width:0;font:inherit;font-size:20px;color:inherit;background:#1c232a;border:2px solid #cfa968;border-radius:16px;padding:16px}
+button{font:inherit;font-weight:700;border:0;border-radius:16px;padding:0 20px;background:#cfa968;color:#1d160a}
+.msg{min-height:26px;margin:14px 2px;color:#cfa968;font-weight:600}.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chips button{background:#252d36;color:#ece7dd;font-weight:500;padding:10px 14px;border-radius:20px}
+.pin{display:none;margin:12px 0}.pin input{border-color:#2f3843;font-size:18px}a{color:#b9b5ad}
+.big{font-size:44px;text-align:center;margin:10px 0 0}
+</style></head><body><main>
+<h1>Search Lumen TV</h1><p>Tap the <b>&#127908; microphone on your keyboard</b> and say a film, show or channel. The search opens on the TV.</p>
+<form id="f"><input id="q" type="search" enterkeyhint="search" placeholder="Film, show or channel" autocomplete="off" autofocus><button>Search</button></form>
+<div class="pin" id="pinbox"><p>Enter the code shown on the TV (only once):</p><input id="pin" inputmode="numeric" maxlength="4"></div>
+<div class="msg" id="msg"></div>
+<div class="chips" id="recent"></div>
+<p style="margin-top:28px">Keep this page open, or add it to your home screen, for next time. <a href="/">More: add playlists, keys&hellip;</a></p>
+</main><script>
+var known="$knownPin",pin="";try{pin=known||localStorage.getItem('lpin')||'';if(known)localStorage.setItem('lpin',known)}catch(e){}
+var q=document.getElementById('q'),msg=document.getElementById('msg'),pb=document.getElementById('pinbox'),pi=document.getElementById('pin');
+if(!pin)pb.style.display='block';
+function recent(){var r=[];try{r=JSON.parse(localStorage.getItem('lrecent')||'[]')}catch(e){}return r}
+function paint(){var box=document.getElementById('recent');box.innerHTML='';recent().forEach(function(t){var b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=function(){go(t)};box.appendChild(b)})}
+function go(t){t=(t||'').trim();if(!t)return;var p=pin||pi.value.trim();if(!p){pb.style.display='block';pi.focus();msg.textContent='Enter the code from the TV first.';return}
+msg.textContent='Sending\u2026';var x=new XMLHttpRequest();x.open('POST','/send');x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+x.onload=function(){var ok=/^Searching/.test(x.responseText);msg.textContent=ok?'\u2713 Searching for \u201c'+t+'\u201d on the TV':x.responseText;
+if(ok){pin=p;try{localStorage.setItem('lpin',p);var r=recent().filter(function(z){return z!==t});r.unshift(t);localStorage.setItem('lrecent',JSON.stringify(r.slice(0,8)))}catch(e){}pb.style.display='none';q.value='';paint()}else if(/code/.test(x.responseText)){pin='';pb.style.display='block'}};
+x.onerror=function(){msg.textContent='Can\u2019t reach the TV. Is Lumen open and the phone on the same Wi-Fi?'};
+x.send('pin='+encodeURIComponent(p)+'&type=search&text='+encodeURIComponent(t))}
+document.getElementById('f').onsubmit=function(e){e.preventDefault();go(q.value);q.blur();setTimeout(function(){q.focus()},300)};
+paint();
+</script></body></html>"""
 
     private fun readLine(s: InputStream): String? {
         val sb = StringBuilder()

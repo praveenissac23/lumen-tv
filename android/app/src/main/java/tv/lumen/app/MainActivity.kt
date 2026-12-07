@@ -53,7 +53,7 @@ class MainActivity : Activity() {
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
 
-        server = LocalServer { msg -> emit("remote", msg) }
+        server = LocalServer(getSharedPreferences("lumen-phone", MODE_PRIVATE)) { msg -> emit("remote", msg) }
         server.start()
         player = PlayerHost(this, videoLayer) { evt, data -> emit(evt, data) }
         bridge = NativeBridge(this)

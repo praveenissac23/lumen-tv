@@ -26,7 +26,7 @@ export class SearchScreen {
           <button class="f mic-btn sm" id="sr-mic" aria-label="Voice search">${icon('mic')}</button></div>
         <div class="kb" data-group="kb">${KEYS.map((k) => `<button class="f key" data-key="${k}">${k}</button>`).join('')}
           <button class="f key wide" data-key=" ">Space</button><button class="f key" data-key="del" aria-label="Delete">${icon('back')}</button><button class="f key" data-key="clear">Clear</button></div>
-        <button class="f dictate" id="sr-dictate">${icon('mic')}<span>Speak or type</span><small>${window.__desktop ? 'Type on your keyboard, or press the dictation key (or Fn twice) and speak.' : 'Opens the TV keyboard. Hold the Alexa (mic) button and speak, then press Search.'}</small></button>
+        <button class="f dictate" id="sr-dictate">${icon('mic')}<span>Speak or type</span><small>${window.__desktop ? 'Type on your keyboard, or press the dictation key (or Fn twice) and speak.' : (N.device().voice ? 'Press and speak, or type with the remote.' : 'Speak into your phone (scan once), or type with the TV keyboard.')}</small></button>
         <div class="sr-sugg" id="sr-sugg" data-group="sugg"></div>
       </div></div></aside>
       <section class="sr-results" data-zone="srres">
@@ -49,7 +49,7 @@ export class SearchScreen {
       this.run();
     });
     view.querySelector('#sr-mic').onclick = () => app.openVoice();
-    view.querySelector('#sr-dictate').onclick = () => this.dictate();
+    view.querySelector('#sr-dictate').onclick = () => (N.isNative && !window.__desktop ? app.openVoice() : this.dictate());
     view.querySelector('.sr-tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) this.switchTab(b.dataset.tab); };
     // the TV keyboard types into the field; mirror it into the search
     this.input.addEventListener('blur', () => { this.input.readOnly = true; this.input.tabIndex = -1; if (this.view.contains(document.activeElement) === false) focus(this.view.querySelector('#sr-dictate')); });
@@ -276,7 +276,7 @@ export class SearchScreen {
 
   // Opens the TV's own keyboard on request only (on Fire TV, holding Alexa there dictates).
   dictate() {
-    const p = textInput('Search Lumen TV', 'Hold the microphone (Alexa) button on your remote and speak, or type with the keyboard. Then press Search.', this.q);
+    const p = textInput('Search Lumen TV', 'Type with the remote, then press Search.', this.q);
     if (!p) {   // browser: type straight into the box
       this.input.readOnly = false; this.input.tabIndex = 0;
       this.input.focus();
@@ -303,7 +303,7 @@ export class SearchScreen {
   focus() {
     if (window.__desktop && (this.params.type || this.params.ime)) { this.typeChar(''); return; }
     // TV: opening Search brings up the Amazon keyboard straight away (type, or hold the mic and speak)
-    if (!this.q && !this.params.restore && !this.autoAsked && N.isNative && !window.__desktop) {
+    if (!this.q && !this.params.restore && !this.autoAsked && N.isNative && !window.__desktop && !N.device().fireTv && !this.params.keyboard) {
       this.autoAsked = true;
       focus(this.view.querySelector('#sr-dictate'));
       this.dictate();

@@ -1,5 +1,6 @@
 // App shell: navigation rail, screen router, voice overlay, boot sequence.
 import { $, esc, el, hhmm, now } from './util.js';
+import qrcode from 'qrcode-generator';
 import * as N from './native.js';
 import { initInput, pushLayer, popLayer, focus, focusFirst, clearLayers, topLayer, touchDevice } from './nav.js';
 import { C, loadFromCache, refresh, refreshQuick, refreshEpg, dueParts, autoParts, needsPin, testXtream } from './data.js';
@@ -187,9 +188,42 @@ export async function ensureUnlocked(kind, catId) {
 
 // ---------- voice search ----------
 let voiceLayer = null;
+// Voice search. Boxes with a speech service (Google on Android TV / Minix) listen right here.
+// Fire TV gives apps no speech service and its mic button belongs to Alexa, so there the phone is
+// the microphone: scan once, then speak into the phone keyboard and the search runs in Lumen.
 function openVoice() {
-  const v = $('#voice');
   const dev = N.device();
+  if (dev.voice) { listenHere(); return; }
+  phoneVoice();
+}
+function phoneVoice() {
+  const v = $('#voice');
+  const c = N.companion();
+  if (!c || !c.url) { askText(); return; }   // no Wi-Fi address: the TV keyboard is all there is
+  const link = `${c.url}/voice?pin=${c.pin}`;
+  const q = qrcode(0, 'M'); q.addData(link); q.make();
+  v.hidden = false; v.className = 'voice phone';
+  v.innerHTML = `<div class="voice-phone">
+      <div class="qr-box">${q.createSvgTag({ cellSize: 7, margin: 2, scalable: true })}</div>
+      <div class="vp-text">
+        <h1>${icon('mic')}Voice search</h1>
+        <ol><li>Scan this with your phone camera <small>(first time only — keep the page or add it to your home screen)</small></li>
+        <li>Tap the <b>microphone on your phone keyboard</b> and say a film, show or channel</li>
+        <li>The search opens here, in Lumen</li></ol>
+        <p class="vp-status" id="vp-status">${S.phonePaired ? 'Your phone is set up. Open the Lumen page on it and speak.' : 'Waiting for your phone…'}</p>
+        <p class="vp-url">${esc(c.url)}/voice · code <b>${esc(c.pin)}</b></p>
+        <div class="vp-btns"><button class="f btn" id="vp-kb">${icon('search')}Type with the TV keyboard</button><button class="f btn ghost" id="vp-close">Close</button></div>
+        <p class="vp-note">On Fire TV the remote's mic button always goes to Alexa; apps can't use it.</p>
+      </div></div>`;
+  if (voiceLayer) popLayer(voiceLayer);
+  voiceLayer = { root: v, modal: true, onKey: (k) => { if (k === 'back') { closeVoice(); return true; } return false; } };
+  pushLayer(voiceLayer);
+  $('#vp-kb').onclick = () => { closeVoice(); askText(); };
+  $('#vp-close').onclick = () => closeVoice();
+  focus($('#vp-kb'));
+}
+function listenHere() {
+  const v = $('#voice');
   v.hidden = false;
   v.innerHTML = `<div class="voice-inner">
       <div class="voice-orb">${icon('mic')}<i></i><i></i></div>
@@ -200,16 +234,9 @@ function openVoice() {
   voiceLayer = { root: v, modal: true, onKey: (k) => { if (k === 'back') { closeVoice(); return true; } return true; } };
   pushLayer(voiceLayer);
   v.classList.add('listening');
-  if (!dev.voice) {
-    // Fire TV doesn't let apps use the microphone directly: open the native search box,
-    // where the Fire TV keyboard dictates while the remote's mic button is held.
-    closeVoice();
-    askText();
-    return;
-  }
   N.voiceStart();
 }
-const VOICE_HINT = 'Hold the microphone (Alexa) button on your remote and speak, or type with the keyboard. Then press Search.';
+const VOICE_HINT = 'Type with the remote, then press Search.';
 function askText(initial = '') {
   const p = N.textInput('Search Lumen TV', VOICE_HINT, initial);
   if (!p) { go('search', { ime: true }); return; }
@@ -226,7 +253,7 @@ N.on('voice', (d) => {
   if (!voiceLayer || !heard) return;
   if (d.state === 'partial' || d.state === 'final') { heard.textContent = d.text; $('#voice').classList.add('has-text'); }
   if (d.state === 'error') {
-    if (d.text && /isn’t available|permission/i.test(d.text) && N.isNative) { closeVoice(); askText(); return; }   // no usable microphone: use the keyboard box
+    if (d.text && /isn’t available|permission/i.test(d.text) && N.isNative) { closeVoice(); phoneVoice(); return; }   // no usable microphone here: the phone
     heard.textContent = 'Didn’t catch that'; $('#voice-hint').textContent = 'Press the button and speak again.'; $('#voice').classList.remove('listening'); setTimeout(closeVoice, 1600);
   }
   if (d.state === 'final') {
@@ -239,7 +266,14 @@ N.on('toast', (d) => toast(d.text, 'err'));
 
 // Phone remote page sends text and settings here.
 N.on('remote', async (d) => {
-  if (d.type === 'search' && d.text) { if (player.mode) exitPlayer(); go('search', { q: d.text, voice: true }); toast(`From your phone: \u201c${d.text}\u201d`); }
+  if (d.type === 'hello') {
+    if (!S.phonePaired) { set('phonePaired', true); flush(); }
+    const st = $('#vp-status'); if (st) st.textContent = '\u2713 Phone connected. Tap the mic on its keyboard and speak.';
+    return;
+  }
+  if (d.type === 'search' && d.text) {
+    if (voiceLayer) closeVoice();
+    if (!S.phonePaired) { set('phonePaired', true); flush(); } if (player.mode) exitPlayer(); go('search', { q: d.text, voice: true }); toast(`From your phone: \u201c${d.text}\u201d`); }
   else if (d.type === 'play' && d.text) { if (player.mode) exitPlayer(); handleSpoken('play ' + d.text); }
   else if (d.type === 'oskey') { setting('osKey', d.text); toast('OpenSubtitles key saved'); if (current && current.name === 'settings') reload(); }
   else if (d.type === 'wallpaper') { setting('wallpaperUrl', d.text); setting('wallpaper', 'image'); applyLook(); toast('Wallpaper updated'); }

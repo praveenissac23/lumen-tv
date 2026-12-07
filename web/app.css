@@ -894,3 +894,19 @@ html.touch .osd-jump { position: absolute; left: 50%; bottom: 100%; transform: t
 @keyframes livePulse2 { 0% { transform: scale(1); opacity: .7; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
 .upd-chip i { animation: updPulse2 1s infinite alternate; }
 @keyframes updPulse2 { from { opacity: .35; } to { opacity: 1; } }
+
+/* Voice search through the phone (Fire TV) */
+.voice.phone { background: rgba(8, 10, 14, .96); }
+.voice-phone { display: flex; gap: 72px; align-items: center; max-width: 1560px; padding: 0 80px; }
+.voice-phone .qr-box { width: 440px; height: 440px; flex: none; background: #fff; border-radius: 24px; padding: 18px; }
+.voice-phone .qr-box svg { width: 100%; height: 100%; display: block; }
+.vp-text h1 { display: flex; align-items: center; gap: 18px; font-size: 56px; margin: 0 0 18px; }
+.vp-text h1 svg { color: var(--brass); }
+.vp-text ol { margin: 0 0 24px; padding-left: 40px; font-size: 32px; line-height: 1.35; }
+.vp-text li { margin-bottom: 12px; }
+.vp-text li small { display: block; font-size: 23px; color: var(--muted); }
+.vp-status { font-size: 30px; font-weight: 700; color: var(--brass); margin: 0 0 8px; }
+.vp-url { font-size: 22px; color: var(--muted); margin: 0 0 28px; }
+.vp-btns { display: flex; gap: 20px; }
+.vp-note { margin-top: 26px; font-size: 21px; color: var(--muted); }
+#voice.voice.phone { background: #0a0c11 !important; }
