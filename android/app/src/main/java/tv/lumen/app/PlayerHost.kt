@@ -176,6 +176,7 @@ class PlayerHost(
         if (player != null && builtForLive != live) { player?.release(); player = null }   // films get the big buffer
         val p = player ?: build(live).also { player = it }
         p.stop(); p.clearMediaItems()            // whatever played before is gone before the next one loads
+        handedOff = false                        // Lumen is playing again itself
         extSubs.clear()
         p.setPlaybackSpeed(1f)
         emit("cues", JSONObject().put("text", ""))
