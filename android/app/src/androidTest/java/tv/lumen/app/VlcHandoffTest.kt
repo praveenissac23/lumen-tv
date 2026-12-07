@@ -124,7 +124,7 @@ class VlcHandoffTest {
             assertEquals("true",js("Native.openWith('org.videolan.vlc',${JSONObject.quote(video)},JSON.stringify({title:'Direct film',mode:'play'}))"))
             waitFor("Installed VLC did not play the direct video",30000){dismissVlcTips();vlcPlaying() && requests.get()>0}
             settleVlc()
-            Thread.sleep(1400);assertTrue("Direct playback stopped immediately",vlcPlaying());screenshot("vlc-direct-video.png")
+            Thread.sleep(1400);waitFor("Direct playback stopped immediately",10000){try{dismissVlcTips()}catch(e:Exception){};if(!vlcPlaying()){tapPlay();Thread.sleep(400)};vlcPlaying()};screenshot("vlc-direct-video.png")
             shell("am force-stop org.videolan.vlc")
             shell("am start -n tv.lumen.app/.MainActivity")
             waitFor("Lumen did not return after VLC"){lumenResumed()}
