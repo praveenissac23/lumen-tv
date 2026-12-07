@@ -786,21 +786,14 @@ class NativeBridge(private val act: MainActivity) {
     /** Native search box: the TV keyboard opens, and holding the remote's mic button dictates into it. */
     @JavascriptInterface
     fun textInput(title: String, hint: String, initial: String) = ui {
-        // one search box at a time: a second one stacked on top left the first behind it, and
-        // with its keyboard closed the mic button went to Alexa instead
-        if (textOpen && android.os.SystemClock.elapsedRealtime() - textOpenedAt < 120_000) return@ui
-        textOpen = true; textOpenedAt = android.os.SystemClock.elapsedRealtime()
         try {
             act.startActivityForResult(Intent(act, SearchActivity::class.java)
                 .putExtra(SearchActivity.EXTRA_TITLE, title).putExtra(SearchActivity.EXTRA_HINT, hint)
                 .putExtra(SearchActivity.EXTRA_INITIAL, initial), MainActivity.REQ_TEXT)
         } catch (e: Exception) {
-            textOpen = false
             emit("textinput", JSONObject().put("text", JSONObject.NULL))
         }
     }
-    private var textOpen = false
-    private var textOpenedAt = 0L
 
     fun onPlayerResult(data: Intent?) {
         val x = data?.extras
@@ -824,7 +817,7 @@ class NativeBridge(private val act: MainActivity) {
         emit("extplayer", JSONObject().put("pos", pos).put("dur", dur).put("done", done))
     }
 
-    fun onTextResult(text: String?) { textOpen = false; emit("textinput", JSONObject().put("text", text ?: JSONObject.NULL)) }
+    fun onTextResult(text: String?) { emit("textinput", JSONObject().put("text", text ?: JSONObject.NULL)) }
 
     /** Opens the TV's on-screen keyboard (on Fire TV, holding the Alexa button there dictates text). */
     @JavascriptInterface

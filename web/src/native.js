@@ -294,14 +294,10 @@ export function showKeyboard() { if (N) N.showKeyboard(); }
 // Native search box (TextEntry.kt): the TV keyboard opens; holding the remote's mic button dictates.
 // Resolves with the text, or null if cancelled. Returns null when not running on the TV.
 let textWaiter = null;
-let textOpenedAt = 0;
 export function textInput(title, hint, initial = '') {
   if (!N || !N.textInput) return null;
-  // the box is already open (a second press, or Search opened it and the mic was pressed too):
-  // keep that one and hand its answer to whoever asks last, instead of stacking another box
-  if (textWaiter && Date.now() - textOpenedAt < 120000) return new Promise((resolve) => { const prev = textWaiter; textWaiter = (t) => { prev(null); resolve(t); }; });
-  textOpenedAt = Date.now();
   return new Promise((resolve) => {
+    if (textWaiter) textWaiter(null);
     textWaiter = resolve;
     N.textInput(title, hint, initial || '');
   });

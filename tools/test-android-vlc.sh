@@ -11,6 +11,7 @@ adb install -r "$ROOT/android/app/build/outputs/apk/androidTest/release/app-rele
 timeout --signal=INT --kill-after=15s 300 adb shell am instrument -w -r -e timeout_msec 90000 tv.lumen.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$ROOT/build/vlc-shots/instrumentation.txt"
 python3 "$ROOT/tools/check-instrumentation.py" "$ROOT/build/vlc-shots/instrumentation.txt"
 adb pull /sdcard/Android/data/tv.lumen.app/files/vlc-tests "$ROOT/build/vlc-shots/"
+cat "$ROOT/build/vlc-shots/vlc-tests/searchbox-log.txt" 2>/dev/null || true
 if ! command -v tesseract >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr; fi
 # The real check: VLC itself must report that it opened Lumen's subtitle file and is decoding it.
 VLC_SUB_LOG="$(adb logcat -d | grep -E "spu-es slave: file://.*Lumen-|demux: loaded [0-9]+ subtitles|using spu decoder module" || true)"
