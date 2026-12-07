@@ -43,14 +43,23 @@ class SearchBoxTest {
             shell("dumpsys activity activities").lineSequence().count { it.contains("Hist") && it.contains("SearchActivity") }
         fun keyboard() = shell("dumpsys input_method").lineSequence().firstOrNull { it.contains("mInputShown") || it.contains("isInputShown") || it.contains("mImeWindowVis") }?.trim() ?: "?"
         fun searched() = js("(()=>{const c=__app.current();return c&&c.name==='search'?(document.querySelector('#view input')||{}).value||'':'-'})()").trim('"')
+        fun box(): SearchActivity? {
+            var a: SearchActivity? = null
+            ins.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<SearchActivity>().firstOrNull() }
+            return a
+        }
+        fun boxText(): String { var t = "?"; val a = box() ?: return "(no box)"; ins.runOnMainSync { val f = SearchActivity::class.java.getDeclaredField("edit").apply { isAccessible = true }; t = (f.get(a) as android.widget.EditText).text.toString() }; return t }
+        fun state() = "screen/query=${searched()} results=${js("JSON.stringify(window.__textResults||[])")} top=${shell("dumpsys activity activities").lineSequence().filter { it.contains("ResumedActivity") }.joinToString(" | ") { it.trim() }} focus=${shell("dumpsys window").lineSequence().firstOrNull { it.contains("mCurrentFocus") }?.trim()} keyboard=${keyboard()}"
         fun typeAndSearch(text: String) {
-            waitFor("the search box did not open") { boxOnTop() }
-            Thread.sleep(1200)   // the keyboard comes up
-            log.append("box open; keyboard: ${keyboard()}; boxes on screen: ${boxCount()}\n")
+            waitFor("the search box did not open; ${state()}") { boxOnTop() }
+            waitFor("the box's window never got the focus; ${state()}", 8000) { shell("dumpsys window").lineSequence().any { it.contains("mCurrentFocus") && it.contains("SearchActivity") } }
+            Thread.sleep(800)   // the keyboard comes up
+            log.append("box open; keyboard: ${keyboard()}; boxes: ${boxCount()}\n")
             ins.sendStringSync(text)
+            waitFor("the typed text never reached the box (box has \"${boxText()}\"); ${state()}", 5000) { boxText() == text }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
-            waitFor("Lumen did not come back after Search in the box") { lumenOnTop() }
-            waitFor("Lumen did not search for \"$text\" (shows \"${searched()}\")") { searched() == text }
+            waitFor("Lumen did not come back after Search in the box; ${state()}") { lumenOnTop() }
+            waitFor("Lumen did not search for \"$text\"; ${state()}") { searched() == text }
             log.append("searched in Lumen: $text\n")
         }
         try {
@@ -66,7 +75,8 @@ class SearchBoxTest {
             waitFor("the search box did not open the third time") { boxOnTop() }
             Thread.sleep(1000)
             repeat(2) { if (boxOnTop()) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); Thread.sleep(700) } }   // first Back may only close the keyboard
-            waitFor("Back did not close the empty box") { lumenOnTop() }
+            waitFor("Back did not close the empty box; ${state()}") { lumenOnTop() }
+            log.append("after cancel: ${state()}\n")
             log.append("Back on an empty box: closed\n")
             // 4. ...and it still opens every time afterwards
             js("__app.askText('');true")

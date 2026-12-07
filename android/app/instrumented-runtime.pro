@@ -9,3 +9,4 @@
 
 # The VLC test drives Lumen's own player and reads its state.
 -keep class tv.lumen.app.PlayerHost { public *; }
+-keep class tv.lumen.app.SearchActivity { *; }

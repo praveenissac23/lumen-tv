@@ -337,7 +337,7 @@ class PlayerHost(
     }
 
     /** For the playback test: what Lumen's own player is doing. */
-    fun debugState(): String = player?.let { "state=${it.playbackState} playWhenReady=${it.playWhenReady}" } ?: "none"
+    fun debugState(): String = player?.let { "state=${it.playbackState} playWhenReady=${it.playWhenReady} url=${lastUrl} item=${it.currentMediaItem?.localConfiguration?.uri}" } ?: "none"
 
     fun release() { main.removeCallbacks(ticker); player?.release(); player = null }
 

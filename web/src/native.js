@@ -302,7 +302,7 @@ export function textInput(title, hint, initial = '') {
     N.textInput(title, hint, initial || '');
   });
 }
-on('textinput', (d) => { const w = textWaiter; textWaiter = null; if (w) w(d && d.text ? String(d.text) : null); });
+on('textinput', (d) => { window.__textResults = (window.__textResults || []).concat([d && d.text != null ? String(d.text) : null]); const w = textWaiter; textWaiter = null; if (w) w(d && d.text ? String(d.text) : null); });
 export function prefetchUpdate(url) { if (N && N.prefetchUpdate) N.prefetchUpdate(url); }
 export function installUpdate(url) { if (N && N.installUpdate) N.installUpdate(url); }
 // mode: 'auto' | 'amazon' | 'downloader' (TV only)

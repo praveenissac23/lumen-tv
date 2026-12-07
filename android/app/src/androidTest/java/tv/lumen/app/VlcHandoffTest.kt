@@ -131,7 +131,7 @@ class VlcHandoffTest {
             Thread.sleep(1500)
             // the bug this guards against: the earlier film carrying on underneath once Lumen is back
             val after=lumenPlayerState()
-            assertTrue("Lumen's own player kept the earlier film ($after)", after=="none" || (after.contains("state=1") && after.contains("playWhenReady=false")))
+            assertTrue("Lumen's own player kept the earlier film ($after) js=${js("JSON.stringify({screen:__app.current()&&__app.current().name,playing:document.body.className})")}", after=="none" || (after.contains("state=1") && after.contains("playWhenReady=false")))
             val srt=File(context.cacheDir,"subs/fixture.srt").apply {
                 parentFile?.mkdirs()
                 writeText("1\n00:00:00,000 --> 00:05:00,000\nLUMEN SUBTITLE HANDOFF TEST\n",Charsets.UTF_8)
